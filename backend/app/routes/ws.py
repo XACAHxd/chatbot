@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..booking_analytics import track_continuation
 from ..models import MessageRole, SessionStatus
+from .chat_utils import MAX_SESSION_MESSAGES
 from ..services.chat_service import ChatService
 
 
@@ -26,6 +27,13 @@ async def client_ws(websocket: WebSocket, session_id: str) -> None:
     if not company_id or session.company_id != company_id:
         await websocket.close(code=4003)
         return
+    if session.status == SessionStatus.CLOSED:
+        await websocket.close(code=4404)
+        return
+    if session.message_count >= MAX_SESSION_MESSAGES:
+        await session_store.set_status(session_id, SessionStatus.CLOSED)
+        await websocket.close(code=4404)
+        return
 
     await manager.connect_client(session_id, websocket)
     await manager.flush_pending_to_client(session_id)
@@ -38,6 +46,14 @@ async def client_ws(websocket: WebSocket, session_id: str) -> None:
             # Тот же per-session лок, что и REST /api/chat/message — не даёт этому сообщению
             # вклиниться посреди многошаговой обработки REST-пайплайна для той же сессии.
             async with session_store.lock_for(session_id):
+                current_session = await session_store.get(session_id)
+                if current_session is None or current_session.status == SessionStatus.CLOSED:
+                    await websocket.close(code=4404)
+                    break
+                if current_session.message_count >= MAX_SESSION_MESSAGES:
+                    await session_store.set_status(session_id, SessionStatus.CLOSED)
+                    await websocket.close(code=4404)
+                    break
                 current_session = await session_store.append_message(
                     session_id, MessageRole.USER, text
                 )
@@ -76,7 +92,9 @@ async def client_ws(websocket: WebSocket, session_id: str) -> None:
                             type(error).__name__,
                         )
     except WebSocketDisconnect:
-        await manager.disconnect_client(session_id)
+        pass
+    finally:
+        await manager.disconnect_client(session_id, websocket=websocket)
 
 
 @router.websocket("/ws/operator")

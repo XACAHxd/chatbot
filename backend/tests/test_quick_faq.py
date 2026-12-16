@@ -109,3 +109,57 @@ def test_faq_answer_tracks_message_answered_event(test_client, managed_env) -> N
     assert len(faq_events) == 1
     assert faq_events[0]["metadata"]["policy_reason"] == "quick_faq"
     assert faq_events[0]["metadata"]["answer"] == "Да, сдать анализы у нас можно. Точный список и как записаться подскажет менеджер."
+
+
+def test_faq_answer_uses_session_lock_and_blocks_non_ai_active_and_limit(test_client, managed_env, monkeypatch) -> None:
+    """Регрессия #3: faq_answer должен брать lock_for(session_id), отклонять CLOSED /
+    WAITING_OPERATOR / HUMAN_ACTIVE и соблюдать MAX_SESSION_MESSAGES."""
+
+    from app.models import PolicyAction, SessionStatus
+    from app.routes.chat_utils import MAX_SESSION_MESSAGES
+
+    _copy_rosh_import_demo(test_client, managed_env)
+    store = test_client.app.state.session_store
+
+    locked_ids: list[str] = []
+    original_lock_for = store.lock_for
+
+    def _spy_lock_for(session_id: str):
+        locked_ids.append(session_id)
+        return original_lock_for(session_id)
+
+    monkeypatch.setattr(store, "lock_for", _spy_lock_for)
+
+    ok_res = test_client.post(
+        "/api/chat/faq-answer",
+        json={"session_id": "faq-lock-1", "company_id": "rosh_import_demo", "faq_id": "faq_lab_tests"},
+    )
+    assert ok_res.status_code == 200
+    assert "faq-lock-1" in locked_ids
+
+    session = store._sessions["faq-lock-1"]
+    count_before = len(session.messages)
+
+    for status in (SessionStatus.WAITING_OPERATOR, SessionStatus.HUMAN_ACTIVE, SessionStatus.CLOSED):
+        session.status = status
+        res = test_client.post(
+            "/api/chat/faq-answer",
+            json={"session_id": "faq-lock-1", "company_id": "rosh_import_demo", "faq_id": "faq_lab_tests"},
+        )
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["status"] == status.value
+        assert payload["action"] == PolicyAction.REJECT.value
+        assert len(session.messages) == count_before
+
+    session.status = SessionStatus.AI_ACTIVE
+    session.message_count = MAX_SESSION_MESSAGES
+    limit_res = test_client.post(
+        "/api/chat/faq-answer",
+        json={"session_id": "faq-lock-1", "company_id": "rosh_import_demo", "faq_id": "faq_lab_tests"},
+    )
+    assert limit_res.status_code == 200
+    assert limit_res.json()["status"] == SessionStatus.CLOSED.value
+    assert limit_res.json()["action"] == PolicyAction.CLARIFY.value
+    assert session.status == SessionStatus.CLOSED
+    assert len(session.messages) == count_before

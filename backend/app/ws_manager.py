@@ -36,8 +36,20 @@ class ConnectionManager:
             {"type": "operator_joined", "text": OPERATOR_JOINED_TEXT},
         )
 
-    async def disconnect_client(self, session_id: str) -> None:
+    async def disconnect_client(self, session_id: str, websocket: Optional[WebSocket] = None) -> None:
+        current = self._client_connections.get(session_id)
+        if websocket is not None and current is not websocket:
+            return
         self._client_connections.pop(session_id, None)
+
+    async def close_client(self, session_id: str, code: int = 1000) -> None:
+        websocket = self._client_connections.pop(session_id, None)
+        if websocket is None:
+            return
+        try:
+            await websocket.close(code=code)
+        except Exception:
+            pass
 
     async def disconnect_operator(
         self,
@@ -61,6 +73,7 @@ class ConnectionManager:
                 "text": "Диалог завершён. Если остались вопросы — напишите снова.",
             },
         )
+        await self.close_client(session_id)
 
     async def send_to_client(self, session_id: str, payload: dict[str, Any]) -> None:
         websocket = self._client_connections.get(session_id)

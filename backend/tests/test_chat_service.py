@@ -2461,3 +2461,43 @@ def test_operator_request_during_business_hours_is_unaffected(test_client) -> No
 
     assert second_payload["status"] == "WAITING_OPERATOR"
     assert len(fake_bridge.queue_cards) == 1
+
+
+def test_closed_session_ignores_rest_messages_without_forwarding_or_reopening(test_client) -> None:
+    """Регрессия #1: закрытая оператором сессия не должна дописывать новые сообщения,
+    слать их в Telegram-тему или воскрешать статус обратно в WAITING_OPERATOR."""
+
+    from app.models import PendingAction, PolicyAction, SessionStatus
+
+    fake_bridge = _FakeTelegramBridge()
+    test_client.app.state.telegram_bridge_service = fake_bridge
+
+    session_id = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_demo", "session_id": None, "message": "привет"},
+    ).json()["session_id"]
+
+    stored = test_client.app.state.session_store._sessions[session_id]
+    stored.telegram_topic_id = 777
+    stored.pending_action = PendingAction.COLLECT_CONTACT.value
+    stored.status = SessionStatus.CLOSED
+    messages_before = len(stored.messages)
+    count_before = stored.message_count
+
+    for text in ("позови оператора", "сколько стоит консультация", "89991234567"):
+        res = test_client.post(
+            "/api/chat/message",
+            json={"company_id": "rosh_demo", "session_id": session_id, "message": text},
+        )
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["status"] == SessionStatus.CLOSED.value
+        assert payload["action"] == PolicyAction.REJECT.value
+        assert payload["lead_created"] is False
+
+    assert stored.status == SessionStatus.CLOSED
+    assert len(stored.messages) == messages_before
+    assert stored.message_count == count_before
+    assert fake_bridge.forwarded == []
+    assert fake_bridge.queue_cards == []
+    assert fake_bridge.client_cards == []

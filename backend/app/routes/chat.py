@@ -13,6 +13,7 @@ from ..models import (
     SessionStatus,
 )
 from ..rate_limit import client_ip
+from .chat_utils import MAX_SESSION_MESSAGES, RATE_LIMIT_ANSWER
 from ..services.chat_service import ChatService
 from ..services.request_recovery import recoverable_message, request_status
 
@@ -57,6 +58,10 @@ async def _cancel_session(session_id: str, request: Request) -> dict[str, str]:
         telegram_bridge = getattr(request.app.state, "telegram_bridge_service", None)
         if telegram_bridge is not None:
             await telegram_bridge.notify_client_left(session_id)
+        ws_manager = getattr(request.app.state, "ws_manager", None)
+        close_client = getattr(ws_manager, "close_client", None)
+        if close_client is not None:
+            await close_client(session_id)
     session = await session_store.get(session_id)
     return {"status": session.status.value}
 
@@ -109,15 +114,45 @@ async def faq_answer(payload: FaqAnswerRequest, request: Request) -> ChatMessage
     session_store = request.app.state.session_store
     session = await session_store.get_or_create(payload.session_id, payload.company_id)
 
-    await session_store.append_message(session.session_id, MessageRole.USER, faq_item.question)
-    await session_store.append_message(session.session_id, MessageRole.ASSISTANT, faq_item.answer)
+    async with session_store.lock_for(session.session_id):
+        session = await session_store.get_or_create(session.session_id, payload.company_id)
+        if session.status != SessionStatus.AI_ACTIVE:
+            if session.status == SessionStatus.CLOSED:
+                status_answer = "Диалог завершён. Чтобы продолжить, начните новый чат."
+            elif session.status == SessionStatus.HUMAN_ACTIVE:
+                status_answer = "Чат передан менеджеру. Пожалуйста, дождитесь ответа."
+            else:
+                status_answer = "Ваше сообщение получено. Администратор уже подключается к диалогу и скоро ответит."
+            return ChatMessageResponse(
+                session_id=session.session_id,
+                status=session.status,
+                action=PolicyAction.REJECT,
+                answer=status_answer,
+                lead_created=False,
+                quick_actions=[],
+            )
+        if session.message_count >= MAX_SESSION_MESSAGES:
+            await session_store.set_status(session.session_id, SessionStatus.CLOSED)
+            return ChatMessageResponse(
+                session_id=session.session_id,
+                status=SessionStatus.CLOSED,
+                action=PolicyAction.CLARIFY,
+                answer=RATE_LIMIT_ANSWER,
+                lead_created=False,
+                quick_actions=[],
+            )
+
+        await session_store.append_message(session.session_id, MessageRole.USER, faq_item.question)
+        await session_store.append_message(session.session_id, MessageRole.ASSISTANT, faq_item.answer)
+        session_id = session.session_id
+        session_status = session.status
 
     analytics_service = getattr(request.app.state, "analytics_service", None)
     if analytics_service is not None:
         try:
             await analytics_service.track_answer(
                 company_id=payload.company_id,
-                session_id=session.session_id,
+                session_id=session_id,
                 message=faq_item.question,
                 answer=faq_item.answer,
                 action=PolicyAction.ANSWER.value,
@@ -126,10 +161,9 @@ async def faq_answer(payload: FaqAnswerRequest, request: Request) -> ChatMessage
         except Exception:
             pass  # аналитика не должна ронять сам ответ клиенту
 
-    session = await session_store.get(session.session_id)
     return ChatMessageResponse(
-        session_id=session.session_id,
-        status=session.status,
+        session_id=session_id,
+        status=session_status,
         action=PolicyAction.ANSWER,
         answer=faq_item.answer,
         lead_created=False,

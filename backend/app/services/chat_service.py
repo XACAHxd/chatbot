@@ -1129,7 +1129,7 @@ class ChatService:
         клиента терялся молча. lead_requested — дедуп: не плодим второй лид, если клиент
         повторит номер ещё раз в этом чате."""
 
-        if session.lead_requested:
+        if session.lead_requested or session.status == SessionStatus.CLOSED:
             return
         phone = extract_phone(message)
         if not phone:
@@ -1299,7 +1299,7 @@ class ChatService:
         self._booking_day = booking_day
         session_store = self.request.app.state.session_store
         session = await session_store.get_or_create(session_id, company_id)
-        if page:
+        if page and session.status != SessionStatus.CLOSED:
             await session_store.remember_page(session.session_id, normalize_page(page))
         async with session_store.lock_for(session.session_id):
             response = await self._handle_message_locked(
@@ -1381,6 +1381,15 @@ class ChatService:
         analytics_service = request.app.state.analytics_service
 
         session = await session_store.get_or_create(session_id, company_id)
+        if session.status == SessionStatus.CLOSED:
+            return ChatMessageResponse(
+                session_id=session.session_id,
+                status=SessionStatus.CLOSED,
+                action=PolicyAction.REJECT,
+                answer=self._phrase("session_closed", "Диалог завершён. Чтобы продолжить, начните новый чат."),
+                lead_created=False,
+                quick_actions=[],
+            )
         if book_in_chat:
             return await quick_booking.send_chat_booking(request, session, knowledge_base, self._booking_day)
         raw_message = message or ""

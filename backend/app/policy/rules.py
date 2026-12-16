@@ -135,3 +135,26 @@ def discount_result(message_to_user: str) -> PolicyResult:
         safe_context={"force_direct_answer": True, "question_type": "discount", "message_to_user": message_to_user},
         quick_actions=["Позвать менеджера", {"label": "Записаться", "type": "message", "value": "Хочу записаться"}],
     )
+
+
+def closed_session_result() -> PolicyResult:
+    return PolicyResult(
+        action=PolicyAction.REJECT,
+        reason=PolicyReason.OUT_OF_SCOPE,
+        confidence=1.0,
+        safe_context={"message_to_user": "Сейчас чат недоступен."},
+    )
+
+
+def looks_like_answer_ignoring_booking(result: PolicyResult, booking_requested: bool) -> bool:
+    if not booking_requested or result.action not in (PolicyAction.ANSWER, PolicyAction.CLARIFY):
+        return False
+    if not result.safe_context.get("force_direct_answer"):
+        return False
+    if result.safe_context.get("booking_request"):
+        return False
+    message_to_user = str(result.safe_context.get("message_to_user") or "")
+    if not message_to_user:
+        return False
+    lower = message_to_user.lower()
+    return "запис" not in lower and "заявк" not in lower

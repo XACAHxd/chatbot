@@ -15,7 +15,7 @@ from ..knowledge import (
     normalize_text,
     phrasebook_value_to_text,
 )
-from ..models import PendingAction, PolicyAction, PolicyReason, PolicyResult, Session
+from ..models import PendingAction, PolicyAction, PolicyReason, PolicyResult, Session, SessionStatus
 from ..services.rag_search import (
     STOP_WORDS,
     get_opening_excerpt_for_url,
@@ -106,8 +106,10 @@ from .quick_actions import _dedupe_services_by_name, all_services_context, servi
 from .restricted import is_restricted_question
 from .rules import (
     city_prepositional,
+    closed_session_result,
     cosmetic_concern_services,
     discount_result,
+    looks_like_answer_ignoring_booking,
     mentions_unknown_service,
     similar_services_result,
 )
@@ -2549,6 +2551,8 @@ def _analyze_message_core(
     """классифицирует сообщение до любого взаимодействия с llm."""
 
     decision = decision if decision is not None else Decision()
+    if session.status == SessionStatus.CLOSED:
+        return closed_session_result()
     classification = normalize_classification(classification or {})
     intent = str(classification["intent"])
     classifier_confidence = float(classification["confidence"])
@@ -3859,29 +3863,6 @@ def _analyze_message_core(
     )
 
 
-def _looks_like_answer_ignoring_booking(result: PolicyResult, booking_requested: bool) -> bool:
-    # ANSWER для завершённых ответов, CLARIFY для "вот варианты, какой интересует" (price-list
-    # шаблон, где реально всплыл этот баг, размечен именно как CLARIFY, не ANSWER) — оба этих
-    # экшена значат "дал содержательный текст", в отличие от reject/off_topic/small_talk/
-    # transfer_operator, которым бридж про запись был бы неуместен.
-    if not booking_requested or result.action not in (PolicyAction.ANSWER, PolicyAction.CLARIFY):
-        return False
-    # Ограничиваемся детерминированными force_direct_answer-ветками: у них message_to_user —
-    # готовый финальный текст, который безопасно дополнить. LLM-ветки тут не трогаем — им уже
-    # явно велено в BASE_SYSTEM_PROMPT не игнорировать второй вопрос молча, а текста на этом
-    # уровне (до генерации) ещё нет, дополнять нечего.
-    if not result.safe_context.get("force_direct_answer"):
-        return False
-    # ответ сам и есть шаг записи («Когда вам удобно?»): слов «запись/заявка» в нём может не быть
-    if result.safe_context.get("booking_request"):
-        return False
-    message_to_user = str(result.safe_context.get("message_to_user") or "")
-    if not message_to_user:
-        return False
-    lower = message_to_user.lower()
-    return "запис" not in lower and "заявк" not in lower
-
-
 def _augment_dropped_booking_intent(
     result: PolicyResult, message: str, knowledge_base: KnowledgeBase
 ) -> PolicyResult:
@@ -3894,7 +3875,7 @@ def _augment_dropped_booking_intent(
     """
     normalized_message = normalize_text(message)
     booking_requested = contains_keyword(normalized_message, BOOKING_KEYWORDS)
-    if not _looks_like_answer_ignoring_booking(result, booking_requested):
+    if not looks_like_answer_ignoring_booking(result, booking_requested):
         return result
 
     bridge = _phrase(knowledge_base, "booking_bridge") or (

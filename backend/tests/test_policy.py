@@ -3775,3 +3775,21 @@ def test_service_explanation_counts_variants_in_russian() -> None:
         variants = [{"name": f"Вариант {index}", "price_text": "1 000 ₽"} for index in range(count)]
         service = SimpleNamespace(name="Массаж лица", variants=variants, short_description="")
         assert f"Массаж лица — направление {phrase} в прайсе." in _service_explanation_message(service), count
+
+
+def test_policy_rejects_closed_session_before_service_or_operator_branches(policy_session, knowledge_base) -> None:
+    """Регрессия #1: для SessionStatus.CLOSED policy должна отказывать сразу в начале
+    _analyze_message_core, не попадая в ветки услуг, цен или TRANSFER_OPERATOR."""
+
+    from app.models import SessionStatus
+
+    policy_session.status = SessionStatus.CLOSED
+
+    for msg, classification in (
+        ("позови оператора", {"intent": "operator_request", "service_id": None, "confidence": 0.95}),
+        ("сколько стоит консультация", {"intent": "price_question", "service_id": "consult_basic", "confidence": 0.95}),
+        ("Консультация косметолога", {"intent": "service_question", "service_id": "consult_basic", "confidence": 0.95}),
+    ):
+        result = analyze_message(msg, policy_session, knowledge_base, classification)
+        assert result.action == PolicyAction.REJECT
+        assert result.reason == PolicyReason.OUT_OF_SCOPE

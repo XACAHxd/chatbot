@@ -637,6 +637,13 @@ _STOPWORD_TOKENS = {
     "на", "от", "в", "и", "к", "с", "до", "по", "за", "из", "у", "о", "со", "во",
     "не", "а", "но", "или", "для", "как", "что", "это", "то", "же", "ли", "бы",
 }
+_GENERIC_ANATOMY_PREFIXES = (
+    "волос", "кож", "лиц", "тел", "голов", "рук", "ног", "спин", "живот", "глаз", "губ", "зон", "област",
+)
+
+
+def _is_generic_anatomy_token(token: str) -> bool:
+    return token.startswith(_GENERIC_ANATOMY_PREFIXES) or token in {"шея", "шеи", "шею"}
 
 
 def _significant_tokens(tokens: set[str]) -> set[str]:
@@ -992,11 +999,12 @@ class KnowledgeBase:
                             for variant_token in variant_tokens
                         )
                     }
-                    token_score = max(
-                        len(overlap) / len(variant_tokens),
-                        len(prefix_overlap) / len(variant_tokens),
-                    )
-                    if overlap or prefix_overlap:
+                    matched_tokens = overlap | prefix_overlap
+                    matched_count = max(len(overlap), len(prefix_overlap))
+                    token_score = matched_count / len(variant_tokens)
+                    if matched_count >= 2 or (
+                        matched_count == 1 and not all(_is_generic_anatomy_token(t) for t in matched_tokens)
+                    ):
                         token_score = max(token_score, 0.62)
                 best_score = max(best_score, sequence_score, token_score)
 

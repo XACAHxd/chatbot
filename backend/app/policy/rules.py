@@ -5,7 +5,13 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
-from ..knowledge import KnowledgeBase, normalize_text
+from ..knowledge import (
+    KnowledgeBase,
+    _token_prefix_match,
+    is_consultation_only_service,
+    normalize_text,
+    phrasebook_value_to_text,
+)
 from ..models import PolicyAction, PolicyReason, PolicyResult
 from .constants import BOOKING_TIME_MENTION_PATTERN, EXPLANATION_KEYWORDS, GENERIC_PRICE_MESSAGES, PHONE_PATTERN
 from .extractors import inflect_city_prepositional
@@ -235,3 +241,83 @@ def extract_booking_time_mention(message: str, phone: str | None = None) -> str:
     if not time_mentions:
         return ""
     return re.sub(r"(\d{1,2}) (\d{2})\b", r"\1:\2", " ".join(time_mentions)).strip()
+
+
+def _match_term_indices(term_tokens: list[str], query_tokens: list[str], used: list[bool]) -> list[int] | None:
+    matched: list[int] = []
+    temp_used = list(used)
+    for term_token in term_tokens:
+        found_idx = None
+        for idx, query_token in enumerate(query_tokens):
+            if temp_used[idx]:
+                continue
+            is_match = query_token == term_token if len(term_token) <= 3 else _token_prefix_match(term_token, query_token)
+            if is_match:
+                found_idx = idx
+                break
+        if found_idx is None:
+            return None
+        temp_used[found_idx] = True
+        matched.append(found_idx)
+    return matched
+
+
+def find_matched_services(message: str, knowledge_base: KnowledgeBase) -> list[Any]:
+    """Находит все непересекающиеся услуги из каталога, явно упомянутые в сообщении."""
+
+    query_tokens = [token for token in normalize_text(message).split() if token]
+    if not query_tokens:
+        return []
+    candidates: list[tuple[int, int, Any, list[str]]] = []
+    for service in knowledge_base.services:
+        for raw_term in [service.name, *(getattr(service, "synonyms", None) or [])]:
+            normalized_term = normalize_text(str(raw_term or ""))
+            term_tokens = [token for token in normalized_term.split() if token]
+            if term_tokens:
+                candidates.append((len(term_tokens), len(normalized_term), service, term_tokens))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+    used = [False] * len(query_tokens)
+    seen_ids: set[str] = set()
+    found: list[tuple[int, Any]] = []
+    for _, _, service, term_tokens in candidates:
+        if service.id in seen_ids:
+            continue
+        indices = _match_term_indices(term_tokens, query_tokens, used)
+        if indices is None:
+            continue
+        for idx in indices:
+            used[idx] = True
+        seen_ids.add(service.id)
+        found.append((min(indices), service))
+    found.sort(key=lambda item: item[0])
+    return [service for _, service in found]
+
+
+def multi_service_price_result(
+    services: list[Any], knowledge_base: KnowledgeBase, confidence: float
+) -> PolicyResult:
+    """Формирует ответ с ценами сразу по нескольким услугам, упомянутым в одном вопросе."""
+
+    lines: list[str] = []
+    for service in services:
+        price = knowledge_base.find_price_by_service_id(service.id)
+        price_text = price.price_text if price and price.price_text else "стоимость уточнит менеджер"
+        lines.append(f"• {service.name} — {price_text}")
+    body = "Стоимость интересующих услуг:\n" + "\n".join(lines)
+    if not all(is_consultation_only_service(service) for service in services):
+        disclaimer = phrasebook_value_to_text(knowledge_base.phrasebook.get("price_disclaimer"), "")
+        if disclaimer:
+            body = f"{body}\n\n{disclaimer}"
+    return PolicyResult(
+        action=PolicyAction.ANSWER,
+        reason=PolicyReason.PRICE_QUESTION,
+        service_id=None,
+        confidence=confidence,
+        safe_context={
+            "force_direct_answer": True,
+            "question_type": "price_overview",
+            "message_to_user": body,
+        },
+        quick_actions=["Записаться", "Позвать менеджера"],
+    )

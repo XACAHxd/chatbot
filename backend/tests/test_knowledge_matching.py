@@ -122,6 +122,16 @@ def test_typo_does_not_fuzzy_match_unrelated_bicom_service(resolver, managed_env
     assert "diagnostika_na_apparate_bicom_body_check_9bf8a621" not in matched_ids
 
 
+def test_hair_transplant_does_not_similar_match_laser_hair_removal(resolver, managed_env) -> None:
+    """Регрессия Батч B2 (rl_bug14_no_absurd_similar): одиночное совпадение токена 'волос'
+    в многословном синониме 'удаление волос лазером' не должно перетягивать порог 0.6."""
+
+    knowledge_base = _copy_rosh_import_kb(resolver, managed_env)
+    similar = knowledge_base.find_similar_services("сколько стоит пересадка волос")
+    names = {service.name for service in similar}
+    assert "Лазерная эпиляция" not in names
+
+
 def test_bicom_body_check_resolves_to_itself_not_bioresonance(resolver, managed_env) -> None:
     """Живой баг (RAG/smoke-развёртка, 2026-08-24): "Биорезонансная терапия на аппарате
     BICOM" и "Диагностика на аппарате BICOM BODY CHECK" делят короткий синоним "bicom"/

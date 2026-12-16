@@ -111,9 +111,11 @@ from .rules import (
     discount_result,
     extract_booking_time_mention,
     faq_article_result,
+    find_matched_services,
     has_explicit_explanation_subject,
     looks_like_answer_ignoring_booking,
     mentions_unknown_service,
+    multi_service_price_result,
     similar_services_result,
     strip_idiomatic_address_phrases,
 )
@@ -3673,6 +3675,9 @@ def _analyze_message_core(
         )
 
     if price_requested:
+        matched_services = find_matched_services(message, knowledge_base)
+        if len(matched_services) >= 2:
+            return multi_service_price_result(matched_services, knowledge_base, classifier_confidence or 0.9)
         if service is None:
             if not mentions_unknown_service(normalized_message):
                 overview = _price_overview_result(

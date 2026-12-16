@@ -3865,3 +3865,32 @@ def test_idiomatic_not_by_address_does_not_trigger_clinic_location(
     for real_addr in ("какой у вас адрес?", "по какому адресу вы находитесь?"):
         addr_result = _analyze(real_addr, policy_session, knowledge_base)
         assert addr_result.safe_context.get("clinic_info_topic") == "location"
+
+
+def test_two_services_price_question_answers_for_both(policy_session, knowledge_base) -> None:
+    """Регрессия Батч B2 (rl_bug12_two_services_prices): запрос цены сразу на две услуги
+    ('сколько стоит чистка лица и биоревитализация') должен отвечать ценами обеих услуг."""
+
+    result = _analyze("сколько стоит чистка лица и биоревитализация", policy_session, knowledge_base)
+    text = str(result.safe_context.get("message_to_user") or "").lower()
+
+    assert result.action == PolicyAction.ANSWER
+    assert result.reason == PolicyReason.PRICE_QUESTION
+    assert "чистк" in text
+    assert "биоревитал" in text
+    assert "₽" in text
+
+
+def test_nonexistent_hair_transplant_does_not_suggest_laser_hair_removal(
+    policy_session, resolver, managed_env
+) -> None:
+    """Регрессия Батч B2 (rl_bug14_no_absurd_similar): 'сколько стоит пересадка волос' не
+    должно предлагать 'Лазерная эпиляция' из-за одиночного совпадения слова 'волос'."""
+
+    knowledge_base = _copy_rosh_import_kb(resolver, managed_env)
+
+    result = _analyze("сколько стоит пересадка волос", policy_session, knowledge_base)
+    text = str(result.safe_context.get("message_to_user") or "")
+
+    assert "Лазерная эпиляция" not in text
+    assert result.reason == PolicyReason.UNKNOWN_SERVICE

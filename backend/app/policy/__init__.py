@@ -109,11 +109,13 @@ from .rules import (
     closed_session_result,
     cosmetic_concern_services,
     discount_result,
+    extract_booking_time_mention,
     faq_article_result,
     has_explicit_explanation_subject,
     looks_like_answer_ignoring_booking,
     mentions_unknown_service,
     similar_services_result,
+    strip_idiomatic_address_phrases,
 )
 from .page_prices import _price_from_line, _rubles, overview_actions, page_price_result, price_direction_result
 from .variants import find_variant_matches, is_variant_list_question, service_named_in, variant_price_line
@@ -237,6 +239,9 @@ def _contact_safe_context(
     }
     if booking_request:
         safe_context["booking_request"] = True
+        preferred_time = extract_booking_time_mention(message, phone=phone)
+        if preferred_time:
+            safe_context["preferred_time"] = preferred_time
     if service_unresolved:
         safe_context["service_unresolved"] = True
         safe_context["unresolved_query"] = message.strip()
@@ -1503,9 +1508,10 @@ def _clinic_info_result(
             quick_actions=["Позвать менеджера", "Написать в Telegram"],
         )
 
-    location_requested = contains_keyword(normalized_message, CLINIC_LOCATION_KEYWORDS) or (
+    location_text = strip_idiomatic_address_phrases(normalized_message)
+    location_requested = contains_keyword(location_text, CLINIC_LOCATION_KEYWORDS) or (
         not asks_about_doctors
-        and _matches_contact_phrases(normalized_message, CLINIC_LOCATION_KEYWORDS | CLINIC_HOURS_EXTRA_KEYWORDS)
+        and _matches_contact_phrases(location_text, CLINIC_LOCATION_KEYWORDS | CLINIC_HOURS_EXTRA_KEYWORDS)
     )
     if location_requested:
         address = str(company.address or "").strip()
@@ -3276,6 +3282,9 @@ def _analyze_message_core(
             quick_actions=["Позвать менеджера", "Написать в Telegram"],
         )
 
+    if service is None and not medical_requested and not booking_requested and not operator_requested and contains_keyword(normalized_message, LAB_TEST_KEYWORDS):
+        return _lab_test_result(knowledge_base, session, classifier_confidence)
+
     if intent == "cosmetic_concern":
         # Follow-up ("а сколько это стоит?") на СПИСОК из нескольких кандидатов, который мы
         # только что явно предложили (см. chat_utils._contextual_frame_classification,
@@ -3361,9 +3370,6 @@ def _analyze_message_core(
             return variant_result
 
     if intent == "faq_question" and not price_requested and not duration_requested:
-        if contains_keyword(normalized_message, LAB_TEST_KEYWORDS):
-            return _lab_test_result(knowledge_base, session, classifier_confidence)
-
         article_query = f"{service.name} {message}" if service is not None else message
         article_matches = _retrieve_article_context_safe(article_query, knowledge_base)
 
@@ -3415,9 +3421,6 @@ def _analyze_message_core(
                     service_unresolved=True,
                 ),
             )
-
-        if contains_keyword(normalized_message, LAB_TEST_KEYWORDS):
-            return _lab_test_result(knowledge_base, session, classifier_confidence)
 
         similar_result = similar_services_result(message, knowledge_base, classifier_confidence or 0.78)
         if similar_result is not None:
@@ -3613,8 +3616,8 @@ def _analyze_message_core(
                 ),
             )
         # услугу не спрашиваем отдельным шагом — её уточнит администратор по телефону
-        time_mentions = BOOKING_TIME_MENTION_PATTERN.findall(normalized_message)
-        if time_mentions:
+        preferred_time = extract_booking_time_mention(message)
+        if preferred_time:
             return PolicyResult(
                 action=PolicyAction.CLARIFY,
                 reason=PolicyReason.BOOKING_REQUEST,
@@ -3623,8 +3626,7 @@ def _analyze_message_core(
                 safe_context={
                     "force_direct_answer": True,
                     "booking_request": True,
-                    # normalize_text съел двоеточие: «в 15 30» → «в 15:30» для карточки оператора
-                    "preferred_time": re.sub(r"(\d{1,2}) (\d{2})\b", r"\1:\2", " ".join(time_mentions)),
+                    "preferred_time": preferred_time,
                     "message_to_user": _phrase(knowledge_base, "booking_phone_prompt"),
                 },
                 quick_actions=list(BOOKING_CONTACT_ALTERNATIVES),

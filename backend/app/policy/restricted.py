@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import re
 from typing import Any
 
 from ..knowledge import normalize_text
@@ -121,6 +122,12 @@ NON_MEDICAL_NORMALNO_COLLOCATIONS = {
     "работают нормально",
 }
 _normalno_lemmas: set[str] | None = None
+_blood_lemmas: set[str] | None = None
+_BENIGN_BLOOD_TEST_PATTERN = re.compile(
+    r"\b(?:сда[тьч]\w*|сдавать|забор\w*|бер[её]те|взять)\b.*\bкров\w*"
+    r"|\bкров\w*\s+(?:на\s+)?анализ\w*|\bанализ\w*\s+кров\w*"
+)
+_ACTIVE_BLEEDING_PREFIXES = {"кровит", "кровоточ", "кровотеч", "кровоизлиян"}
 
 
 def _normalno_lemma_set() -> set[str]:
@@ -128,6 +135,21 @@ def _normalno_lemma_set() -> set[str]:
     if _normalno_lemmas is None:
         _normalno_lemmas = set(lemmatize_tokens("нормально"))
     return _normalno_lemmas
+
+
+def _blood_lemma_set() -> set[str]:
+    global _blood_lemmas
+    if _blood_lemmas is None:
+        _blood_lemmas = set(lemmatize_tokens("кровь"))
+    return _blood_lemmas
+
+
+def is_benign_blood_test_mention(normalized_message: str) -> bool:
+    """True для лабораторных анализов крови («сдать кровь на анализ»), если нет признаков кровотечения."""
+
+    if not _BENIGN_BLOOD_TEST_PATTERN.search(normalized_message):
+        return False
+    return not contains_keyword_word_start(normalized_message, _ACTIVE_BLEEDING_PREFIXES)
 
 
 def is_restricted_question(message: str, domain_profile: Any) -> tuple[bool, str | None]:
@@ -149,6 +171,9 @@ def is_restricted_question(message: str, domain_profile: Any) -> tuple[bool, str
     if contains_keyword(normalized_message, NON_MEDICAL_NORMALNO_COLLOCATIONS):
         medical_keywords = medical_keywords - {"нормально"}
         medical_lemmas = medical_lemmas - _normalno_lemma_set()
+    if is_benign_blood_test_mention(normalized_message):
+        medical_keywords = medical_keywords - {"кров", "кровь"}
+        medical_lemmas = medical_lemmas - _blood_lemma_set()
     if _has_medical_restrictions(categories) and (
         contains_keyword_word_start(normalized_message, medical_keywords)
         or contains_keyword_lemma(normalized_message, medical_lemmas)

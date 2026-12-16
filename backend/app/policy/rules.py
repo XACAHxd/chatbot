@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from ..knowledge import KnowledgeBase, normalize_text
 from ..models import PolicyAction, PolicyReason, PolicyResult
-from .constants import EXPLANATION_KEYWORDS, GENERIC_PRICE_MESSAGES
+from .constants import BOOKING_TIME_MENTION_PATTERN, EXPLANATION_KEYWORDS, GENERIC_PRICE_MESSAGES, PHONE_PATTERN
 from .extractors import inflect_city_prepositional
 from .quick_actions import services_summary
 from .variants import service_named_in
@@ -208,3 +209,29 @@ def faq_article_result(
         },
         quick_actions=quick_actions,
     )
+
+
+_IDIOMATIC_BY_ADDRESS_RE = re.compile(r"\b(?:не\s+)?по\s+адресу\b")
+_PHYSICAL_BY_ADDRESS_RE = re.compile(
+    r"\bпо\s+адресу\s+(?:клиник\w*|центр\w*|филиал\w*|офис\w*|салон\w*|вы|располож\w*|наход\w*)\b"
+)
+
+
+def strip_idiomatic_address_phrases(normalized_message: str) -> str:
+    """Убирает идиому «(не) по адресу» (в смысле «туда ли пишу»), не трогая вопросы о физическом адресе."""
+
+    if not _IDIOMATIC_BY_ADDRESS_RE.search(normalized_message) or _PHYSICAL_BY_ADDRESS_RE.search(normalized_message):
+        return normalized_message
+    return re.sub(r"\s+", " ", _IDIOMATIC_BY_ADDRESS_RE.sub(" ", normalized_message)).strip()
+
+
+def extract_booking_time_mention(message: str, phone: str | None = None) -> str:
+    """Извлекает дату/время записи из текста сообщения, предварительно вырезая номер телефона."""
+
+    cleaned = PHONE_PATTERN.sub(" ", str(message or ""))
+    if phone:
+        cleaned = cleaned.replace(phone, " ").replace(phone.removeprefix("+"), " ")
+    time_mentions = BOOKING_TIME_MENTION_PATTERN.findall(normalize_text(cleaned))
+    if not time_mentions:
+        return ""
+    return re.sub(r"(\d{1,2}) (\d{2})\b", r"\1:\2", " ".join(time_mentions)).strip()

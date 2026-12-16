@@ -44,6 +44,7 @@ from ..policy.constants import (
 )
 from ..policy.detectors import ACUTE_DANGER, COMPLAINT, CRISIS
 from ..policy.extractors import contains_keyword, extract_name, extract_phone
+from ..policy.rules import extract_booking_time_mention
 from ..editable_texts import operator_wait_offer_minutes
 from ..utils.page_path import normalize_page
 from ..routes.chat_utils import (
@@ -593,8 +594,8 @@ class ChatService:
         bullet_list = "\n".join(f"— {fact}" for fact in facts)
         return f"\n\n📌 Из переписки:\n{bullet_list}"
 
-    async def _finalize_lead_summary(self, session, lead) -> None:
-        lead.preferred_time = str(session.contact_draft.get(PREFERRED_TIME_KEY) or "").strip()
+    async def _finalize_lead_summary(self, session, lead, *, preferred_time: str = "") -> None:
+        lead.preferred_time = str(preferred_time or session.contact_draft.get(PREFERRED_TIME_KEY) or "").strip()
         lead.page = session.first_page or ""
         if lead.lead_trigger == "unknown_service" and lead.unresolved_query:
             lead.summary = (
@@ -834,6 +835,12 @@ class ChatService:
         await session_store.update_contact_draft(session.session_id, name=name, phone=phone)
 
         is_booking_request = session.pending_action == PendingAction.BOOKING_CONTACT.value
+        if is_booking_request and not str(session.contact_draft.get(PREFERRED_TIME_KEY) or "").strip():
+            extracted_time = extract_booking_time_mention(message, phone=phone)
+            if extracted_time:
+                await session_store.update_contact_draft(
+                    session.session_id, metadata={PREFERRED_TIME_KEY: extracted_time}
+                )
         draft_needs_operator = bool(session.contact_draft.get("needs_operator"))
         draft_lead_trigger = str(session.contact_draft.get("lead_trigger") or "").strip()
         draft_reason = str(session.contact_draft.get("reason") or "").strip()
@@ -1704,7 +1711,12 @@ class ChatService:
                     recent_messages=recent_messages_for(lead_session),
                     operator_url=self._operator_session_url(session.session_id),
                 )
-                await self._finalize_lead_summary(lead_session, lead)
+                preferred_time = str(
+                    policy_result.safe_context.get("preferred_time")
+                    or prior_contact_draft.get(PREFERRED_TIME_KEY)
+                    or ""
+                ).strip()
+                await self._finalize_lead_summary(lead_session, lead, preferred_time=preferred_time)
                 await self._save_chat_lead(
                     lead,
                     event_type="booking_created" if is_booking_request else "lead_created",

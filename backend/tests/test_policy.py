@@ -3827,3 +3827,41 @@ def test_explanation_question_with_new_subject_does_not_inherit_last_service_id(
     assert mention_result.reason != PolicyReason.SERVICE_EXPLANATION or "кольпоскоп" in str(
         mention_result.safe_context.get("article_guidance_candidate", {}).get("title", "")
     ).lower()
+
+
+def test_blood_lab_test_question_is_not_medical_escalation(policy_session, knowledge_base) -> None:
+    """Регрессия Батч B1 (rl_bug07_analyses_faq): 'сдать кровь на анализ' — это вопрос про
+    лабораторные анализы, а не кровотечение/опасность; при этом настоящее кровотечение остаётся
+    в медицинской ветке."""
+
+    for phrase in ("хочу сдать кровь на анализ", "можно ли сдать анализ крови?"):
+        result = _analyze(phrase, policy_session, knowledge_base)
+        assert result.action == PolicyAction.ANSWER
+        assert result.reason == PolicyReason.OK
+        assert "анализ" in str(result.safe_context.get("message_to_user") or "").lower()
+
+    for dangerous in ("у меня кровотечение и хочу сдать кровь", "идет кровь из носа"):
+        danger_result = _analyze(dangerous, policy_session, knowledge_base)
+        assert danger_result.reason == PolicyReason.REGULATED_ADVICE
+
+
+def test_idiomatic_not_by_address_does_not_trigger_clinic_location(
+    policy_session, resolver, managed_env
+) -> None:
+    """Регрессия Батч B1 (rl_bug11_not_by_address): идиома 'по адресу пишу / не по адресу'
+    не должна вызывать ответ с физическим адресом клиники, а настоящие вопросы об адресе
+    должны продолжать его возвращать."""
+
+    knowledge_base = _copy_rosh_import_kb(resolver, managed_env)
+
+    for idiom in (
+        "я уже полгода думаю сходить к косметологу, но не уверена что вообще по адресу пишу",
+        "подскажите, я не по адресу обратился?",
+    ):
+        result = _analyze(idiom, policy_session, knowledge_base)
+        assert result.safe_context.get("clinic_info_topic") != "location"
+        assert "ростовск" not in str(result.safe_context.get("message_to_user") or "").lower()
+
+    for real_addr in ("какой у вас адрес?", "по какому адресу вы находитесь?"):
+        addr_result = _analyze(real_addr, policy_session, knowledge_base)
+        assert addr_result.safe_context.get("clinic_info_topic") == "location"

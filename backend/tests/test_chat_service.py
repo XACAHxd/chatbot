@@ -2560,3 +2560,46 @@ def test_explanation_question_with_new_topic_does_not_stick_to_last_service_id(
         json={"company_id": "rosh_import_demo", "session_id": second_session, "message": "а как проходит?"},
     ).json()
     assert "эксимер" in followup["answer"].lower()
+
+
+def test_booking_time_and_phone_in_one_message_saves_preferred_time(test_client, managed_env) -> None:
+    """Регрессия Батч B1 (rl_bug10_booking_time_in_one_message): имя, услуга, время и телефон
+    в одном сообщении (и в двухшаговом pending-booking с временем+телефоном) должны сохранять
+    preferred_time в карточку лида."""
+
+    import json
+
+    res = test_client.post(
+        "/api/chat/message",
+        json={
+            "company_id": "rosh_demo",
+            "session_id": None,
+            "message": "Анна, запишите на чистку лица завтра в 16:00, 8 926 123-45-67",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["lead_created"] is True
+
+    leads_file = managed_env["temp_dir"] / "leads.jsonl"
+    lead = json.loads(leads_file.read_text(encoding="utf-8").splitlines()[-1])
+    assert lead["phone"] == "+79261234567"
+    assert "завтра" in lead["preferred_time"].lower()
+    assert "16" in lead["preferred_time"]
+
+    # Двухшаговый сценарий: сначала "запишите меня", потом "завтра в 16:00, 8 926 123-45-67"
+    step1 = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_demo", "session_id": None, "message": "запишите меня"},
+    ).json()
+    step2 = test_client.post(
+        "/api/chat/message",
+        json={
+            "company_id": "rosh_demo",
+            "session_id": step1["session_id"],
+            "message": "завтра в 16:00, 8 926 123-45-67",
+        },
+    ).json()
+    assert step2["lead_created"] is True
+    lead2 = json.loads(leads_file.read_text(encoding="utf-8").splitlines()[-1])
+    assert "завтра" in lead2["preferred_time"].lower()
+    assert "16" in lead2["preferred_time"]

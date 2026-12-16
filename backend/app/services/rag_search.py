@@ -247,6 +247,7 @@ def _score_chunk(
     normalized_text = normalize_text(text)
     normalized_title = normalize_text(title)
     chunk_tokens = Counter(tokenize(text))
+    title_tokens = Counter(tokenize(title))
 
     # Один редкий, но нерелевантный токен не должен в одиночку перетягивать порог уверенности —
     # нашли живьём: "у меня прыщи не проходят полгода" совпало со статьёй про второй подбородок
@@ -261,18 +262,24 @@ def _score_chunk(
     # (остальное — стоп-слова) не трогаем — требовать от них 2 совпадения нечем.
     distinct_query_tokens = set(query_tokens)
     if len(distinct_query_tokens) >= 2:
-        matched_tokens = {token for token in distinct_query_tokens if chunk_tokens[token] > 0}
+        matched_tokens = {
+            token
+            for token in distinct_query_tokens
+            if chunk_tokens[token] > 0 or title_tokens[token] > 0 or token in normalized_title
+        }
         if len(matched_tokens) < 2 and not any(token in normalized_title for token in matched_tokens):
             return 0.0
 
     score = 0.0
     for token in query_tokens:
-        tf = chunk_tokens[token]
-        if tf <= 0:
+        body_tf = chunk_tokens[token]
+        in_title = title_tokens[token] > 0 or token in normalized_title
+        if body_tf <= 0 and not in_title:
             continue
         idf = math.log((total_chunks + 1) / (document_frequencies[token] + 1)) + 1
+        tf = body_tf if body_tf > 0 else max(title_tokens[token], 1)
         score += (1 + math.log(tf)) * idf
-        if token in normalized_title:
+        if in_title:
             score += 2.5
 
     normalized_query = normalize_text(query)

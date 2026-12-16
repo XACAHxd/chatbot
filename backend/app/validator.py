@@ -292,8 +292,6 @@ def _validate_fact_constraints(answer: str, context: dict[str, Any]) -> bool:
         ungrounded_brand_words = _brand_like_tokens(answer) - _brand_like_tokens(snippets_text) - brand_safe_words
         if ungrounded_brand_words:
             return False
-        if _unsupported_equipment_leak(answer, context):
-            return False
 
     # Живой баг (аудит §2026-08-22, "Ниже"): "чем вы занимаетесь" — модель сама (mode:
     # safe_complete, не шаблон) генерировала один абзац из 24-28 услуг через запятую вместо
@@ -323,6 +321,8 @@ def _validate_fact_constraints(answer: str, context: dict[str, Any]) -> bool:
     # эта защита на них не срабатывала вообще. Вынесено из-под question_type == "faq_question"
     # — применяется к любому типу ответа безусловно.
     if any(pattern.search(answer) for pattern in UNSUPPORTED_EFFICACY_CLAIM_PATTERNS):
+        return False
+    if _unsupported_equipment_leak(answer, context):
         return False
 
     return True

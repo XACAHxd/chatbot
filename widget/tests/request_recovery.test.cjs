@@ -554,3 +554,39 @@ test('denied localStorage still renders confirmed initial or cached answer and c
     assert.equal(h.w.el.messages.querySelector('.request-recovery'), null);
   }
 });
+
+test('throwing or missing localStorage never breaks sendFaqAnswer, clearLocalSession/startNew, consent, or restoreSession', async () => {
+  const throwingStorage = {
+    getItem() { throw Object.assign(new Error('denied'), { name: 'SecurityError' }); },
+    setItem() { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); },
+    removeItem() { throw Object.assign(new Error('denied'), { name: 'SecurityError' }); },
+  };
+  for (const storage of [throwingStorage, { getItem() { throw new Error('denied'); } }]) {
+    const h = setup(() => ok(response), webcrypto, storage);
+    delete h.w.acceptConsent;
+    h.w.el.consentBanner = node();
+    h.w.el.consentLink = node();
+    h.w.el.consentPolicyWrap = node();
+    h.w.pushGreeting = () => {};
+
+    h.w.setupConsent('https://example.test/privacy');
+    assert.equal(h.w.el.consentBanner.classList.contains('visible'), true);
+    h.w.acceptConsent();
+    assert.equal(h.w.el.consentBanner.classList.contains('visible'), false);
+
+    await h.w.sendFaqAnswer({ id: 'faq', question: 'FAQ' }, node());
+    assert.equal(h.w.state.sessionId, response.session_id);
+    assert.equal(h.w.el.messages.querySelectorAll('.assistant').length, 1);
+    assert.equal(h.w.el.messages.querySelectorAll('.system').length, 0);
+    assert.equal(h.w.state.sending, false);
+
+    await h.w.startNew();
+    assert.equal(h.w.state.sessionId, '');
+    assert.equal(h.w.state.status, 'AI_ACTIVE');
+
+    h.w.state.sessionId = 'old-session';
+    await h.w.restoreSession();
+    assert.equal(h.w.state.sessionId, '');
+    assert.equal(h.w.state.status, 'AI_ACTIVE');
+  }
+});

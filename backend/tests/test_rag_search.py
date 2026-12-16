@@ -263,3 +263,64 @@ def test_rag_corpus_status_reports_empty_corpus(tmp_path: Path) -> None:
 
     assert status["ok"] is False
     assert status["error"] == "empty_corpus"
+
+
+def test_search_rag_chunks_matches_split_across_title_and_text(tmp_path: Path) -> None:
+    """Регрессия #2: токены запроса разделены между title ('Кольпоскопия') и text
+    ('противопоказания') — скорер не должен обнулять чанк только из-за того, что
+    в теле нет точного слова из заголовка."""
+
+    clear_corpus_cache()
+    chunks_file = tmp_path / "chunks.jsonl"
+    chunks_file.write_text(
+        json.dumps(
+            {
+                "chunk_id": "chunk-1",
+                "document_id": "doc-1",
+                "title": "Кольпоскопия",
+                "url": "https://example.test/kolposkopiya",
+                "chunk_index": 0,
+                "source_type": "article",
+                "text": "Основные противопоказания описаны врачом перед приёмом.",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = search_rag_chunks("кольпоскопия противопоказания", path=chunks_file)
+
+    assert len(result["matches"]) == 1
+    assert result["matches"][0]["chunk_id"] == "chunk-1"
+    assert result["matches"][0]["score"] > 0
+
+
+def test_search_rag_chunks_matches_title_only_token_for_multi_word_query(tmp_path: Path) -> None:
+    """Регрессия #2: в теле нет точной словоформы из заголовка, но единственное совпадение
+    попало в заголовок статьи — оно должно проходить порог и получать скор."""
+
+    clear_corpus_cache()
+    chunks_file = tmp_path / "chunks.jsonl"
+    chunks_file.write_text(
+        json.dumps(
+            {
+                "chunk_id": "chunk-1",
+                "document_id": "doc-1",
+                "title": "Кольпоскопия",
+                "url": "https://example.test/kolposkopiya",
+                "chunk_index": 0,
+                "source_type": "article",
+                "text": "Процедура занимает пятнадцать минут и проводится амбулаторно.",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = search_rag_chunks("как проходит кольпоскопия", path=chunks_file)
+
+    assert len(result["matches"]) == 1
+    assert result["matches"][0]["chunk_id"] == "chunk-1"
+    assert result["matches"][0]["score"] > 0

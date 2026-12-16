@@ -71,6 +71,17 @@
 
   const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
   const nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
+  const safeStorage = {
+    get(key) {
+      try { return window.localStorage.getItem(key); } catch (_) { return null; }
+    },
+    set(key, value) {
+      try { window.localStorage.setItem(key, value); } catch (_) {}
+    },
+    remove(key) {
+      try { window.localStorage.removeItem(key); } catch (_) {}
+    },
+  };
 
   const URL_RE = /\[?(https?:\/\/[^\s\]]+)\]?/g;
   function renderMessageBody(container, text) {
@@ -1583,13 +1594,13 @@
       } else {
         this.el.consentPolicyWrap.remove();
       }
-      const accepted = window.localStorage.getItem(this.consentKey()) === "1";
+      const accepted = safeStorage.get(this.consentKey()) === "1";
       if (!accepted) this.el.consentBanner.classList.add("visible");
     }
 
     acceptConsent() {
       if (!this.el.consentBanner.classList.contains("visible")) return;
-      window.localStorage.setItem(this.consentKey(), "1");
+      safeStorage.set(this.consentKey(), "1");
       this.el.consentBanner.classList.remove("visible");
     }
 
@@ -1683,7 +1694,7 @@
         || !s.sessionId || !s.idleReminderEligible || s.idleReminderShown
         || s.widgetConfig.idle_reminder !== "on" || s.widgetConfig.quick_booking !== "on"
         || this.el.inp.value.trim() || this.el.messages.querySelector(".booking-card")) return false;
-      try { if (window.localStorage.getItem(this.idleReminderKey()) === "1") return false; } catch (_) {}
+      if (safeStorage.get(this.idleReminderKey()) === "1") return false;
       return true;
     }
 
@@ -1704,7 +1715,7 @@
     showIdleReminder() {
       if (!this.canShowIdleReminder()) return;
       this.state.idleReminderShown = true;
-      try { window.localStorage.setItem(this.idleReminderKey(), "1"); } catch (_) {}
+      safeStorage.set(this.idleReminderKey(), "1");
       const card = document.createElement("article");
       card.className = "msg assistant idle-reminder";
       const label = document.createElement("div");
@@ -1747,7 +1758,7 @@
       this.state.operatorReadCount = initialCount;
       this.state.operatorNoticeDismissed = false;
       try {
-        const saved = JSON.parse(window.localStorage.getItem(this.operatorReadKey()) || "null");
+        const saved = JSON.parse(safeStorage.get(this.operatorReadKey()) || "null");
         if (Number.isSafeInteger(saved?.read) && saved.read >= 0) this.state.operatorReadCount = saved.read;
         this.state.operatorNoticeDismissed = saved?.dismissed === true;
       } catch (_) {}
@@ -1756,11 +1767,9 @@
 
     saveOperatorReadState() {
       if (!this.state.sessionId) return;
-      try {
-        window.localStorage.setItem(this.operatorReadKey(), JSON.stringify({
-          read: this.state.operatorReadCount, dismissed: this.state.operatorNoticeDismissed,
-        }));
-      } catch (_) {}
+      safeStorage.set(this.operatorReadKey(), JSON.stringify({
+        read: this.state.operatorReadCount, dismissed: this.state.operatorNoticeDismissed,
+      }));
     }
 
     markOperatorMessagesRead(incoming = false) {
@@ -1801,17 +1810,15 @@
     }
 
     snoozeTeaser() {
-      try { window.localStorage.setItem(this.teaserSnoozeKey(), String(Date.now())); } catch (_) {}
+      safeStorage.set(this.teaserSnoozeKey(), String(Date.now()));
     }
 
     // только пока отвечает бот: при переписке с администратором «Узнать цену» ушло бы ему, а не боту
     canShowTeaser() {
       if (this.state.operatorMessageCount > this.state.operatorReadCount) return false;
       if (this.state.open || !this.state.companyId || this.state.status !== STATUS.AI_ACTIVE) return false;
-      try {
-        const snoozedAt = Number(window.localStorage.getItem(this.teaserSnoozeKey()));
-        if (snoozedAt && Date.now() - snoozedAt < TEASER_SNOOZE_MS) return false;
-      } catch (_) {}
+      const snoozedAt = Number(safeStorage.get(this.teaserSnoozeKey()));
+      if (snoozedAt && Date.now() - snoozedAt < TEASER_SNOOZE_MS) return false;
       return true;
     }
 
@@ -2083,7 +2090,7 @@
 
         if (data.session_id) {
           this.state.sessionId = data.session_id;
-          window.localStorage.setItem(this.storageKey(), data.session_id);
+          safeStorage.set(this.storageKey(), data.session_id);
         }
         this.setStatus(data.status);
         if (data.answer) this.addMsg("assistant", data.answer);
@@ -2297,7 +2304,7 @@
 
     async restoreSession() {
       if (!this.state.companyId) { this.setStatus(STATUS.UNAVAILABLE); return; }
-      this.state.sessionId = window.localStorage.getItem(this.storageKey()) || "";
+      this.state.sessionId = safeStorage.get(this.storageKey()) || "";
       if (!this.state.sessionId) { this.setStatus(STATUS.AI_ACTIVE); this.pushGreeting(); return; }
       try {
         const res = await fetch(API_BASE + "/api/chat/session/" + this.state.sessionId);
@@ -2909,7 +2916,7 @@
         this.state.sessionId = data.session_id;
         if (changedSession) this.loadOperatorReadState();
         // Хранилище браузера необязательно: подтверждённый ответ показываем и при отказе записи.
-        try { window.localStorage.setItem(this.storageKey(), data.session_id); } catch (_) {}
+        safeStorage.set(this.storageKey(), data.session_id);
       }
       if (data.lead_created) this.state.leadLeft = true;
       if (data.chat_booking) this.state.chatBooking = true;
@@ -2965,7 +2972,7 @@
       this.cancelIdleReminder(true);
       this.state.idleReminderEligible = false;
       this.state.idleReminderShown = false;
-      if (this.state.companyId) window.localStorage.removeItem(this.storageKey());
+      if (this.state.companyId) safeStorage.remove(this.storageKey());
       this.state.sessionId = "";
       this.state.status = STATUS.AI_ACTIVE;
       this.state.leadLeft = false;

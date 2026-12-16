@@ -382,3 +382,40 @@ def test_article_guidance_validator_blocks_client_specific_undisclosed_equipment
         "В материалах центра указано, что используется аппарат InMode Morpheus8.",
         context,
     )
+
+
+def test_explanation_price_duration_block_unsupported_equipment_leak() -> None:
+    """Регрессия #4: _unsupported_equipment_leak должен работать не только в faq_question,
+    но и в explanation / price / duration."""
+
+    explanation_ctx = {
+        "question_type": "explanation",
+        "service": {"name": "Лазерная терапия", "short_description": "Аппаратная лазерная процедура"},
+        "undisclosed_equipment_terms": ["InMode Morpheus8"],
+    }
+    assert not validate_response("Лазерная терапия проводится на аппарате Candela.", explanation_ctx)
+    assert not validate_response("Лазерная терапия проводится на аппарате InMode Morpheus8.", explanation_ctx)
+    assert validate_response("Лазерная терапия — это бережная аппаратная процедура для кожи.", explanation_ctx)
+
+    price_ctx = {
+        "question_type": "price",
+        "service": {"name": "Лазерная терапия"},
+        "price": {"price_text": "5 000 ₽"},
+        "undisclosed_equipment_terms": ["InMode Morpheus8"],
+    }
+    assert not validate_response("Стоимость процедуры на аппарате Candela — 5 000 ₽.", price_ctx)
+    assert not validate_response("Стоимость на InMode Morpheus8 — 5 000 ₽.", price_ctx)
+
+    duration_ctx = {
+        "question_type": "duration",
+        "service": {"name": "Лазерная терапия", "duration": "30 мин"},
+        "undisclosed_equipment_terms": ["InMode Morpheus8"],
+    }
+    assert not validate_response("Процедура на InMode Morpheus8 занимает 30 минут.", duration_ctx)
+
+    disclosed_ctx = {
+        "question_type": "explanation",
+        "service": {"name": "Фотолечение BBL", "short_description": "Световое обновление кожи"},
+        "undisclosed_equipment_terms": [],
+    }
+    assert validate_response("Фотолечение BBL бережно обновляет кожу.", disclosed_ctx)

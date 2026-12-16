@@ -55,6 +55,7 @@ from ..policy.restricted import (
     has_medical_restricted_category,
     is_restricted_question,
 )
+from ..policy.rules import has_explicit_explanation_subject
 from ..policy.variants import find_variant_matches, is_variant_list_question, service_named_in, should_stay_in_service_context
 from ..logging_setup import log_event
 from ..runtime_stats import STATS
@@ -330,9 +331,9 @@ def _contextual_service_classification(
     normalized_message = normalize_text(message)
     if fuzzy_contains(normalized_message, PRICE_KEYWORDS) or normalized_message in {"а сколько", "сколько", "почем", "почём"}:
         return {"intent": "price_question", "service_id": service_id, "confidence": 0.9}
-    if contains_keyword(normalized_message, DURATION_KEYWORDS) or contains_keyword(
-        normalized_message,
-        EXPLANATION_KEYWORDS,
+    if contains_keyword(normalized_message, DURATION_KEYWORDS) or (
+        contains_keyword(normalized_message, EXPLANATION_KEYWORDS)
+        and not has_explicit_explanation_subject(message, knowledge_base.find_service_by_id(service_id))
     ):
         return {"intent": str(local_result.get("intent") or "service_mention"), "service_id": service_id, "confidence": 0.86}
     return None
@@ -587,13 +588,10 @@ def _contextual_frame_classification(
             return {"intent": "price_question", "service_id": frame.entity_id, "confidence": 0.92}
         if contains_keyword(anaphora_free_message, DURATION_KEYWORDS):
             return {"intent": "service_mention", "service_id": frame.entity_id, "confidence": 0.88}
-        if contains_keyword(normalized_message, EXPLANATION_KEYWORDS) or normalized_message in {
-            "а подробнее",
-            "можно подробнее",
-            "а можно подробнее",
-            "а что это",
-            "а что входит",
-        }:
+        if (
+            contains_keyword(normalized_message, EXPLANATION_KEYWORDS)
+            and not has_explicit_explanation_subject(message, contextual_service)
+        ) or normalized_message in {"а подробнее", "можно подробнее", "а можно подробнее", "а что это", "а что входит"}:
             return {"intent": "service_mention", "service_id": frame.entity_id, "confidence": 0.88}
         if contains_keyword(normalized_message, FACT_VALUE_FOLLOWUP_KEYWORDS):
             return {"intent": "service_mention", "service_id": frame.entity_id, "confidence": 0.9}

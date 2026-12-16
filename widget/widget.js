@@ -1294,7 +1294,7 @@
         .teaser-sub { display: none; }
         .teaser-actions { flex-wrap: nowrap; margin-top: 10px; }
         .teaser-btn { flex: 1; height: 38px; padding: 0 10px; font-size: 14.5px; }
-        .panel {
+        .panel, .panel.demo-big {
           left: 0;
           right: 0;
           top: 64px;
@@ -1305,7 +1305,7 @@
           transform: translateY(16px);
         }
         .shell.pos-left .panel { left: 0; right: 0; }
-        .panel.open { transform: translateY(0); }
+        .panel.open, .panel.demo-big.open { transform: translateY(0); }
         /* Живой баг (ручное тестирование пользователем, 2026-08-26): на мобильном composer
         стоял flex-direction: column — поле ввода и «Отправить» растягивались на всю ширину
         каждый на своей строке, что вместе с открытой экранной клавиатурой съедало половину

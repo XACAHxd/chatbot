@@ -3793,3 +3793,37 @@ def test_policy_rejects_closed_session_before_service_or_operator_branches(polic
         result = analyze_message(msg, policy_session, knowledge_base, classification)
         assert result.action == PolicyAction.REJECT
         assert result.reason == PolicyReason.OUT_OF_SCOPE
+
+
+def test_explanation_question_with_new_subject_does_not_inherit_last_service_id(
+    policy_session, knowledge_base, tmp_path: Path, monkeypatch
+) -> None:
+    """Регрессия Батч A #2: при новом термине в вопросе с EXPLANATION_KEYWORDS policy не
+    должна подставлять старый last_service_id."""
+
+    chunks_file = tmp_path / "chunks.jsonl"
+    _write_rag_chunks(chunks_file)
+    _use_rag_corpus(monkeypatch, knowledge_base, chunks_file)
+    policy_session.last_service_id = knowledge_base.services[0].id
+
+    result = analyze_message(
+        "Как проходит кольпоскопия?",
+        policy_session,
+        knowledge_base,
+        {"intent": "faq_question", "service_id": None, "confidence": 0.84},
+    )
+
+    assert result.service_id != knowledge_base.services[0].id
+    assert result.reason == PolicyReason.FAQ_QUESTION
+    assert result.safe_context.get("article_context")
+
+    mention_result = analyze_message(
+        "Как проходит кольпоскопия?",
+        policy_session,
+        knowledge_base,
+        {"intent": "service_mention", "service_id": None, "confidence": 0.0},
+    )
+    assert mention_result.service_id != knowledge_base.services[0].id
+    assert mention_result.reason != PolicyReason.SERVICE_EXPLANATION or "кольпоскоп" in str(
+        mention_result.safe_context.get("article_guidance_candidate", {}).get("title", "")
+    ).lower()

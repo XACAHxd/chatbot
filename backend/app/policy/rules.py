@@ -6,9 +6,10 @@ from typing import Any, Optional
 
 from ..knowledge import KnowledgeBase, normalize_text
 from ..models import PolicyAction, PolicyReason, PolicyResult
-from .constants import GENERIC_PRICE_MESSAGES
+from .constants import EXPLANATION_KEYWORDS, GENERIC_PRICE_MESSAGES
 from .extractors import inflect_city_prepositional
 from .quick_actions import services_summary
+from .variants import service_named_in
 
 
 def similar_services_result(
@@ -158,3 +159,52 @@ def looks_like_answer_ignoring_booking(result: PolicyResult, booking_requested: 
         return False
     lower = message_to_user.lower()
     return "запис" not in lower and "заявк" not in lower
+
+
+_EXPLANATION_FILLER_WORDS = {
+    "это", "такое", "такой", "такая", "такие", "туда", "там", "тут", "здесь", "вообще",
+    "пожалуйста", "можно", "подробнее", "расскажи", "расскажите", "услуга", "услугу",
+    "услуги", "услуге", "процедура", "процедуру", "процедуры", "процедуре", "него",
+    "нее", "неё", "ней", "нем", "нём", "этой", "этом", "эту", "этот", "эти", "этих",
+    "про", "для", "при", "после", "что", "как", "где", "когда", "чем", "кем", "или",
+    "если", "еще", "ещё", "тоже", "просто", "весь", "вся", "все", "всё", "ваш", "ваша",
+    "ваши", "вашей", "вашу", "вас", "вам", "мне", "меня", "нам", "нас", "очень",
+    "лучше", "более", "будет", "быть", "может", "нужно", "надо", "давай", "давайте",
+    "хорошо", "хочу", "узнать", "понять", "можете", "подсказать", "подскажи",
+}
+
+
+def has_explicit_explanation_subject(message: str, contextual_service: Any = None) -> bool:
+    """True, если в вопросе с EXPLANATION_KEYWORDS назван новый предмет, не сводящийся к
+    текущей услуге из контекста и не являющийся анафорой («а как проходит?» / «что это?»)."""
+
+    normalized_message = normalize_text(message)
+    if not normalized_message:
+        return False
+    if contextual_service is not None and service_named_in(normalized_message, contextual_service):
+        return False
+    remainder = normalized_message
+    for keyword in sorted(EXPLANATION_KEYWORDS, key=len, reverse=True):
+        if keyword in remainder:
+            remainder = remainder.replace(keyword, " ")
+    return any(len(token) >= 3 and token not in _EXPLANATION_FILLER_WORDS for token in remainder.split())
+
+
+def faq_article_result(
+    article_matches: list[dict[str, object]],
+    knowledge_base: KnowledgeBase,
+    confidence: float,
+    quick_actions: list[Any],
+) -> PolicyResult:
+    return PolicyResult(
+        action=PolicyAction.ANSWER,
+        reason=PolicyReason.FAQ_QUESTION,
+        confidence=confidence,
+        safe_context={
+            "article_context": article_matches,
+            "question_type": "faq_question",
+            "domain_profile": knowledge_base.domain_profile,
+            "phrasebook": getattr(knowledge_base, "phrasebook", {}),
+        },
+        quick_actions=quick_actions,
+    )

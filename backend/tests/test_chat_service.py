@@ -2501,3 +2501,62 @@ def test_closed_session_ignores_rest_messages_without_forwarding_or_reopening(te
     assert fake_bridge.forwarded == []
     assert fake_bridge.queue_cards == []
     assert fake_bridge.client_cards == []
+
+
+def test_explanation_question_with_new_topic_does_not_stick_to_last_service_id(
+    test_client, managed_env, tmp_path, monkeypatch
+) -> None:
+    """Регрессия Батч A #2: после обсуждения услуги ('Эксимерный лазер') вопрос с
+    EXPLANATION_KEYWORDS о другой теме/статье ('Как проходит кольпоскопия?') не должен
+    залипать на старый last_service_id/active_frame, тогда как голое 'а как проходит?'
+    должно сохранять контекст прошлой услуги."""
+
+    import json
+    from app.services.rag_search import clear_corpus_cache
+    from .test_quick_faq import _copy_rosh_import_demo
+
+    _copy_rosh_import_demo(test_client, managed_env)
+    chunks_file = tmp_path / "chunks.jsonl"
+    chunks_file.write_text(
+        json.dumps(
+            {
+                "chunk_id": "chunk-kolp",
+                "document_id": "doc-kolp",
+                "title": "Кольпоскопия",
+                "url": "https://example.test/kolposkopiya",
+                "chunk_index": 0,
+                "source_type": "article",
+                "text": "Кольпоскопия помогает врачу осмотреть шейку матки и выявить изменения тканей.",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    clear_corpus_cache()
+    kb = test_client.app.state.knowledge_base_resolver.get("rosh_import_demo", fallback=False)
+    monkeypatch.setattr(kb, "rag_corpus_path", lambda: chunks_file)
+
+    first = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_import_demo", "session_id": None, "message": "Сколько стоит Эксимерный лазер?"},
+    ).json()
+    session_id = first["session_id"]
+
+    new_topic = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_import_demo", "session_id": session_id, "message": "Как проходит кольпоскопия?"},
+    ).json()
+    assert "кольпоскоп" in new_topic["answer"].lower()
+    assert "эксимер" not in new_topic["answer"].lower()
+
+    # На чистой сессии после той же услуги голое "а как проходит?" всё ещё использует контекст
+    second_session = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_import_demo", "session_id": None, "message": "Сколько стоит Эксимерный лазер?"},
+    ).json()["session_id"]
+    followup = test_client.post(
+        "/api/chat/message",
+        json={"company_id": "rosh_import_demo", "session_id": second_session, "message": "а как проходит?"},
+    ).json()
+    assert "эксимер" in followup["answer"].lower()

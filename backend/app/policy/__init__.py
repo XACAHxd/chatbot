@@ -109,6 +109,8 @@ from .rules import (
     closed_session_result,
     cosmetic_concern_services,
     discount_result,
+    faq_article_result,
+    has_explicit_explanation_subject,
     looks_like_answer_ignoring_booking,
     mentions_unknown_service,
     similar_services_result,
@@ -2582,9 +2584,16 @@ def _analyze_message_core(
         or contains_keyword(normalized_message, DURATION_KEYWORDS)
         or contains_keyword(normalized_message, EXPLANATION_KEYWORDS)
     ):
-        service = knowledge_base.find_service_by_id(
+        stale_service = knowledge_base.find_service_by_id(
             session.last_service_id or last_service_from_history(session, knowledge_base)
         )
+        if not (
+            contains_keyword(normalized_message, EXPLANATION_KEYWORDS)
+            and intent != "price_question"
+            and not contains_keyword(normalized_message, DURATION_KEYWORDS)
+            and has_explicit_explanation_subject(message, stale_service)
+        ):
+            service = stale_service
     if intent == "bot_identity":
         # Детерминированная честная ветка — не даём "живой человек" внутри вопроса "ты бот
         # или живой человек?" провалиться в operator_requested ниже по коду (та проверка
@@ -3387,17 +3396,8 @@ def _analyze_message_core(
                 quick_actions=["Позвать менеджера", "Посмотреть услуги"],
             )
 
-        return PolicyResult(
-            action=PolicyAction.ANSWER,
-            reason=PolicyReason.FAQ_QUESTION,
-            confidence=classifier_confidence or 0.85,
-            safe_context={
-                "article_context": article_matches,
-                "question_type": "faq_question",
-                "domain_profile": knowledge_base.domain_profile,
-                "phrasebook": getattr(knowledge_base, "phrasebook", {}),
-            },
-            quick_actions=_article_quick_actions(article_matches),
+        return faq_article_result(
+            article_matches, knowledge_base, classifier_confidence or 0.85, _article_quick_actions(article_matches)
         )
 
     if intent == "unknown_service":
@@ -3716,10 +3716,18 @@ def _analyze_message_core(
 
     if explanation_requested:
         if service is None:
-            service = knowledge_base.find_service_by_id(
+            stale_service = knowledge_base.find_service_by_id(
                 session.last_service_id or last_service_from_history(session, knowledge_base)
             )
+            if not has_explicit_explanation_subject(message, stale_service):
+                service = stale_service
         if service is None:
+            if has_explicit_explanation_subject(message):
+                article_matches = _retrieve_article_context_safe(message, knowledge_base)
+                if article_matches:
+                    return faq_article_result(
+                        article_matches, knowledge_base, classifier_confidence or 0.85, _article_quick_actions(article_matches)
+                    )
             return PolicyResult(
                 action=PolicyAction.CLARIFY,
                 reason=PolicyReason.SERVICE_EXPLANATION,

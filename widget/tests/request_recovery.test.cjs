@@ -590,3 +590,12 @@ test('throwing or missing localStorage never breaks sendFaqAnswer, clearLocalSes
     assert.equal(h.w.state.status, 'AI_ACTIVE');
   }
 });
+
+test('mobile media query overrides .panel.demo-big height/width so composer is not clipped', () => {
+  const source = readFileSync(path.join(__dirname, '../widget.js'), 'utf8');
+  const mediaIdx = source.indexOf('@media (max-width: 480px)');
+  assert.ok(mediaIdx !== -1, 'mobile media query must exist');
+  const mobileBlock = source.slice(mediaIdx, source.indexOf('</style>', mediaIdx));
+  assert.match(mobileBlock, /\.panel(?:\s*,\s*\.panel\.demo-big|\.demo-big)\s*\{[^}]*height:\s*auto/s);
+  assert.match(mobileBlock, /\.panel\.demo-big\s*\{[^}]*height:\s*auto|(?:\.panel\s*,\s*\.panel\.demo-big)\s*\{[^}]*height:\s*auto/s);
+});

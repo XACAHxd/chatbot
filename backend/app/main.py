@@ -205,6 +205,7 @@ async def _lifespan(app: FastAPI):
         api_key=settings.llm_api_key,
         model=settings.llm_model,
         base_url=settings.llm_base_url,
+        gigachat_fast_model=settings.gigachat_fast_model,
         gigachat_scope=settings.gigachat_scope,
         gigachat_oauth_url=settings.gigachat_oauth_url,
         gigachat_verify_ssl=settings.gigachat_verify_ssl,

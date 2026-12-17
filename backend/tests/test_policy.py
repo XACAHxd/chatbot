@@ -3894,3 +3894,31 @@ def test_nonexistent_hair_transplant_does_not_suggest_laser_hair_removal(
 
     assert "Лазерная эпиляция" not in text
     assert result.reason == PolicyReason.UNKNOWN_SERVICE
+
+
+def test_explanation_anaphora_preserves_last_service_id(policy_session, knowledge_base) -> None:
+    """Анафорические местоимения ('она', 'это', 'та'...) в вопросах с EXPLANATION_KEYWORDS
+    не должны сбрасывать last_service_id от предыдущей услуги."""
+
+    from app.policy.rules import has_explicit_explanation_subject
+
+    service = knowledge_base.services[0]
+    policy_session.last_service_id = service.id
+
+    for phrase in (
+        "А как она проходит?",
+        "А она как проходит?",
+        "Как он проходит?",
+        "А как они проходят?",
+        "Расскажите про это подробнее",
+    ):
+        assert has_explicit_explanation_subject(phrase, service) is False
+
+    result = analyze_message(
+        "А как она проходит?",
+        policy_session,
+        knowledge_base,
+        {"intent": "service_mention", "service_id": None, "confidence": 0.0},
+    )
+    assert result.service_id == service.id
+    assert result.reason == PolicyReason.SERVICE_EXPLANATION

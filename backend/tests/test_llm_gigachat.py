@@ -304,3 +304,107 @@ def test_gigachat_settings_defaults_and_factory() -> None:
         base_url="https://gigachat.devices.sberbank.ru/api/v1",
     )
     assert isinstance(fallback, MockLLMClient)
+
+
+def test_gigachat_skips_json_schema_without_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat_payloads: list[dict[str, Any]] = []
+
+    async def handler(url: str, *, data: Any, json: Any, headers: dict[str, str]) -> httpx.Response:
+        if url.endswith("/oauth"):
+            return _oauth_response(url, token="tok-1")
+        chat_payloads.append(dict(json or {}))
+        return _chat_ok_response(
+            url,
+            content='{"intent":"price_question","service_id":"clean","service_match_type":"exact","confidence":0.95,"risk":"safe"}',
+        )
+
+    _install_mock_async_client(monkeypatch, handler)
+
+    async def scenario() -> None:
+        client = GigaChatClient(api_key="secret", model="GigaChat-2-Pro")
+        result = await client.classify_structured(
+            "Сколько стоит чистка?",
+            [{"id": "clean", "name": "Чистка"}],
+        )
+        assert result is not None
+        assert result.intent == "price_question"
+        assert result.service_id == "clean"
+        assert len(chat_payloads) == 1
+        assert "response_format" not in chat_payloads[0]
+
+    asyncio.run(scenario())
+
+
+def test_gigachat_fast_model_routing_for_classification(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent_models: list[str] = []
+
+    async def handler(url: str, *, data: Any, json: Any, headers: dict[str, str]) -> httpx.Response:
+        if url.endswith("/oauth"):
+            return _oauth_response(url, token="tok-1")
+        sent_models.append(str((json or {}).get("model") or ""))
+        if len(sent_models) in {1, 2, 4, 5}:
+            return _chat_ok_response(
+                url,
+                content='{"intent":"faq_question","service_id":"clean","service_match_type":"exact","confidence":0.9,"risk":"safe"}',
+            )
+        return _chat_ok_response(url, content="Основной ответ")
+
+    _install_mock_async_client(monkeypatch, handler)
+
+    async def scenario() -> None:
+        services = [{"id": "clean", "name": "Чистка"}]
+        with_fast = GigaChatClient(
+            api_key="secret",
+            model="GigaChat-2-Max",
+            fast_model="GigaChat-2-Lite",
+        )
+        await with_fast.classify_structured("Как проходит?", services)
+        await with_fast.classify_and_extract("Как проходит?", services)
+        answer_with_fast = await with_fast.complete("sys", {}, "Привет", [])
+        assert answer_with_fast == "Основной ответ"
+
+        without_fast = GigaChatClient(
+            api_key="secret",
+            model="GigaChat-2-Max",
+            fast_model="",
+        )
+        await without_fast.classify_structured("Как проходит?", services)
+        await without_fast.classify_and_extract("Как проходит?", services)
+        await without_fast.complete("sys", {}, "Привет", [])
+
+        assert sent_models == [
+            "GigaChat-2-Lite",
+            "GigaChat-2-Lite",
+            "GigaChat-2-Max",
+            "GigaChat-2-Max",
+            "GigaChat-2-Max",
+            "GigaChat-2-Max",
+        ]
+
+    asyncio.run(scenario())
+
+    settings = _apply_llm_provider_defaults(
+        Settings(
+            llm_provider="gigachat",
+            llm_api_key="",
+            llm_model="gpt-4o-mini",
+            llm_base_url="https://api.openai.com/v1",
+            gigachat_auth_key="gc-secret",
+            gigachat_model="GigaChat-2-Max",
+            gigachat_fast_model="GigaChat-2",
+        )
+    )
+    built = build_llm_client(
+        provider=settings.llm_provider,
+        api_key=settings.llm_api_key,
+        model=settings.llm_model,
+        base_url=settings.llm_base_url,
+        gigachat_fast_model=settings.gigachat_fast_model,
+        gigachat_scope=settings.gigachat_scope,
+        gigachat_oauth_url=settings.gigachat_oauth_url,
+        gigachat_verify_ssl=settings.gigachat_verify_ssl,
+        gigachat_max_concurrency=settings.gigachat_max_concurrency,
+    )
+    assert isinstance(built, GigaChatClient)
+    assert built.model == "GigaChat-2-Max"
+    assert built.fast_model == "GigaChat-2"

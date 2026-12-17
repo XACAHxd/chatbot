@@ -17,12 +17,15 @@ DEFAULT_TOKEN_TTL_SECONDS = 25 * 60
 class GigaChatClient(OpenAIClient):
     """Нативный клиент GigaChat REST API (/api/v2/oauth + /api/v1/chat/completions)."""
 
+    supports_json_schema: bool = False
+
     def __init__(
         self,
         api_key: str,
         model: str = "GigaChat-2-Pro",
         base_url: str = "https://gigachat.devices.sberbank.ru/api/v1",
         *,
+        fast_model: str = "",
         scope: str = "GIGACHAT_API_PERS",
         oauth_url: str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
         verify_ssl: bool | str = True,
@@ -38,6 +41,7 @@ class GigaChatClient(OpenAIClient):
             timeout=timeout,
             disable_thinking=False,
         )
+        self.fast_model = fast_model.strip()
         self.scope = scope
         self.oauth_url = oauth_url
         self.verify_ssl = verify_ssl
@@ -48,6 +52,9 @@ class GigaChatClient(OpenAIClient):
         self._semaphore = asyncio.Semaphore(self.max_concurrency)
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
+
+    def _classification_model(self) -> str:
+        return self.fast_model or self.model
 
     def _basic_auth_header(self) -> str:
         raw = self.api_key.strip()

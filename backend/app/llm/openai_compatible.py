@@ -89,6 +89,8 @@ def enforce_small_talk_pivot(answer: str, company_name: str, user_message: str =
 class OpenAIClient(BaseLLMClient):
     """минимальный openai-compatible клиент."""
 
+    supports_json_schema: bool = True
+
     def __init__(
         self,
         api_key: str,
@@ -132,11 +134,22 @@ class OpenAIClient(BaseLLMClient):
                 raise
             return response
 
+    def _classification_model(self) -> str:
+        return self.model
+
     async def _post_chat_completions_with_schema_fallback(
         self,
         payload: dict[str, Any],
         headers: dict[str, str],
     ) -> httpx.Response:
+        if (
+            not self.supports_json_schema
+            and isinstance(payload.get("response_format"), dict)
+            and payload["response_format"].get("type") == "json_schema"
+        ):
+            clean_payload = dict(payload)
+            clean_payload.pop("response_format", None)
+            return await self._post_chat_completions(clean_payload, headers)
         try:
             return await self._post_chat_completions(payload, headers)
         except httpx.HTTPStatusError as error:
@@ -372,7 +385,7 @@ class OpenAIClient(BaseLLMClient):
     ) -> dict[str, object]:
         services_payload = json.dumps(known_services, ensure_ascii=False, default=str)
         payload = {
-            "model": self.model,
+            "model": self._classification_model(),
             "messages": [
                 {
                     "role": "system",
@@ -448,8 +461,8 @@ class OpenAIClient(BaseLLMClient):
             for service in known_services
             if service.get("id")
         }
-        payload = {
-            "model": self.model,
+        payload: dict[str, Any] = {
+            "model": self._classification_model(),
             "messages": [
                 {"role": "system", "content": STRUCTURED_INTENT_CLASSIFICATION_PROMPT},
                 {
@@ -463,8 +476,9 @@ class OpenAIClient(BaseLLMClient):
             ],
             "temperature": 0,
             "max_tokens": 220,
-            "response_format": self._structured_classifier_response_format(),
         }
+        if self.supports_json_schema:
+            payload["response_format"] = self._structured_classifier_response_format()
         headers = {"Authorization": f"Bearer {self.api_key}"}
 
         try:

@@ -205,6 +205,10 @@ async def _lifespan(app: FastAPI):
         api_key=settings.llm_api_key,
         model=settings.llm_model,
         base_url=settings.llm_base_url,
+        gigachat_scope=settings.gigachat_scope,
+        gigachat_oauth_url=settings.gigachat_oauth_url,
+        gigachat_verify_ssl=settings.gigachat_verify_ssl,
+        gigachat_max_concurrency=settings.gigachat_max_concurrency,
     )
     app.state.system_prompt = get_system_prompt()
     app.state.policy_analyzer = analyze_message

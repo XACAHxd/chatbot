@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Literal, Optional
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     yandex_api_key: str = ""
     yandex_folder_id: str = ""
+    gigachat_auth_key: str = ""
+    gigachat_scope: str = "GIGACHAT_API_PERS"
+    gigachat_model: str = "GigaChat-2-Pro"
+    gigachat_oauth_url: str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+    gigachat_base_url: str = "https://gigachat.devices.sberbank.ru/api/v1"
+    gigachat_verify_ssl: bool | str = True
+    gigachat_max_concurrency: int = Field(default=1, ge=1)
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     telegram_operators_group_id: str = ""
@@ -181,6 +188,21 @@ class Settings(BaseSettings):
     widget_path: Path = Field(default_factory=lambda: PROJECT_DIR / "widget" / "widget.js")
     demo_dir: Path = Field(default_factory=lambda: PROJECT_DIR / "demo")
 
+    @field_validator("gigachat_verify_ssl", mode="before")
+    @classmethod
+    def _parse_gigachat_verify_ssl(cls, value: object) -> bool | str:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            stripped = value.strip()
+            lower = stripped.lower()
+            if lower in {"", "true", "1", "yes", "on"}:
+                return True
+            if lower in {"false", "0", "no", "off"}:
+                return False
+            return stripped
+        return bool(value)
+
     def cors_origins(self) -> List[str]:
         """возвращает cors origins из env-строки через запятую."""
 
@@ -196,6 +218,8 @@ def _apply_llm_provider_defaults(settings: Settings) -> Settings:
             settings.llm_api_key = settings.gemini_api_key
         elif settings.llm_provider.lower() == "yandex" and settings.yandex_api_key:
             settings.llm_api_key = settings.yandex_api_key
+        elif settings.llm_provider.lower() == "gigachat" and settings.gigachat_auth_key:
+            settings.llm_api_key = settings.gigachat_auth_key
         elif settings.openai_api_key:
             settings.llm_api_key = settings.openai_api_key
 
@@ -226,6 +250,12 @@ def _apply_llm_provider_defaults(settings: Settings) -> Settings:
                 else settings.llm_model
             )
             settings.llm_model = f"gpt://{settings.yandex_folder_id}/{model_name}"
+
+    if settings.llm_provider.lower() == "gigachat":
+        if settings.llm_base_url in {"", "https://api.openai.com/v1"}:
+            settings.llm_base_url = settings.gigachat_base_url or "https://gigachat.devices.sberbank.ru/api/v1"
+        if settings.llm_model in {"", "gpt-4o-mini"}:
+            settings.llm_model = settings.gigachat_model or "GigaChat-2-Pro"
 
     return settings
 

@@ -7,6 +7,7 @@ from .classification import (
     normalize_intent_classification,
     safe_normalize_intent_classification,
 )
+from .gigachat import GigaChatClient
 from .mock import MockLLMClient
 from .openai_compatible import (
     OpenAIClient,
@@ -29,12 +30,28 @@ def build_llm_client(
     api_key: str,
     model: str,
     base_url: str,
+    *,
+    gigachat_scope: str = "GIGACHAT_API_PERS",
+    gigachat_oauth_url: str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+    gigachat_verify_ssl: bool | str = True,
+    gigachat_max_concurrency: int = 1,
 ) -> BaseLLMClient:
     """выбирает llm-провайдера по умолчанию."""
 
     normalized_provider = provider.lower().strip()
     if normalized_provider == "mock" or not api_key:
         return MockLLMClient()
+
+    if normalized_provider == "gigachat":
+        return GigaChatClient(
+            api_key=api_key,
+            model=model or "GigaChat-2-Pro",
+            base_url=base_url or "https://gigachat.devices.sberbank.ru/api/v1",
+            scope=gigachat_scope,
+            oauth_url=gigachat_oauth_url,
+            verify_ssl=gigachat_verify_ssl,
+            max_concurrency=gigachat_max_concurrency,
+        )
 
     if normalized_provider in {"openai", "gemini", "openai_compatible", "yandex"}:
         return OpenAIClient(

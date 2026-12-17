@@ -16,7 +16,7 @@ if [ -n "$CLIENT_DATA_DEPLOY_KEY" ]; then
 
   CLONE_DIR="$(mktemp -d)"
   GIT_SSH_COMMAND="ssh -i $KEY_FILE -o StrictHostKeyChecking=no -o IdentitiesOnly=yes" \
-    git clone --depth 1 "${CLIENT_DATA_REPO_URL:-git@github.com:ghddahajd/rosh-client-data.git}" "$CLONE_DIR"
+    git clone --depth 1 "${CLIENT_DATA_REPO_URL:-git@github.com:XACAHxd/rosh-client-data.git}" "$CLONE_DIR"
 
   # clients/<id> -> /app/data/clients/<id> (то, что раньше подставлял volume-mount)
   mkdir -p /app/data/clients

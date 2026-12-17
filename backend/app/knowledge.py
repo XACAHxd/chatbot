@@ -585,15 +585,34 @@ _LATIN_TO_CYRILLIC_HOMOGLYPHS = str.maketrans(
 )
 
 
-def _fold_mixed_script_homoglyphs(normalized: str) -> str:
-    def fold_token(token: str) -> str:
-        has_cyrillic = any("а" <= ch <= "я" for ch in token)
-        has_latin = any("a" <= ch <= "z" for ch in token)
-        if not (has_cyrillic and has_latin):
-            return token
-        return token.translate(_LATIN_TO_CYRILLIC_HOMOGLYPHS)
+def _has_cyrillic(token: str | None) -> bool:
+    return bool(token) and any("а" <= ch <= "я" for ch in token)
 
-    return " ".join(fold_token(token) for token in normalized.split())
+
+def _has_latin(token: str | None) -> bool:
+    return bool(token) and any("a" <= ch <= "z" for ch in token)
+
+
+def _fold_mixed_script_homoglyphs(normalized: str) -> str:
+    tokens = normalized.split()
+    folded: list[str] = []
+    for index, token in enumerate(tokens):
+        if _has_cyrillic(token) and _has_latin(token):
+            folded.append(token.translate(_LATIN_TO_CYRILLIC_HOMOGLYPHS))
+            continue
+        if len(token) == 1 and ord(token) in _LATIN_TO_CYRILLIC_HOMOGLYPHS:
+            prev_token = tokens[index - 1] if index > 0 else None
+            next_token = tokens[index + 1] if index + 1 < len(tokens) else None
+            no_latin_neighbors = not _has_latin(prev_token) and not _has_latin(next_token)
+            cyrillic_context = (
+                (_has_cyrillic(prev_token) and _has_cyrillic(next_token))
+                or (prev_token is None and _has_cyrillic(next_token))
+            )
+            if no_latin_neighbors and cyrillic_context:
+                folded.append(token.translate(_LATIN_TO_CYRILLIC_HOMOGLYPHS))
+                continue
+        folded.append(token)
+    return " ".join(folded)
 
 
 def normalize_text(value: str) -> str:

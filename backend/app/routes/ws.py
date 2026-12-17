@@ -1,5 +1,6 @@
 """websocket-роуты."""
 
+import hmac
 import json
 import logging
 
@@ -103,7 +104,8 @@ async def operator_ws(websocket: WebSocket) -> None:
     session_id = websocket.query_params.get("session_id")
     app = websocket.app
 
-    if token != app.state.settings.operator_token or not session_id:
+    expected_token = app.state.settings.operator_token
+    if not token or not expected_token or not hmac.compare_digest(token, expected_token) or not session_id:
         await websocket.close(code=4403)
         return
 

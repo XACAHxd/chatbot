@@ -59,6 +59,24 @@ def test_normalize_text_folds_latin_homoglyphs_inside_mixed_script_tokens() -> N
     assert normalize_text("GE Logiq 7 Pro ultrasound") == "ge logiq 7 pro ultrasound"
 
 
+def test_normalize_text_folds_single_latin_homoglyph_in_cyrillic_context() -> None:
+    """Q9: одиночная латинская 'c' (U+0063) в русском окружении ('покончить c собой')
+    должна сворачиваться в кириллическую 'с', не ломая латинские бренды и 'витамин C'."""
+
+    from app.policy.detectors import CRISIS
+
+    assert normalize_text("покончить c собой") == "покончить с собой"
+    assert normalize_text("c собой") == "с собой"
+    assert normalize_text("думаю o смерти") == "думаю о смерти"
+    assert CRISIS(normalize_text("покончить c собой")) is True
+
+    # Негативные: латинские названия, бренды и 'витамин C' / '39 C' не ломаются
+    assert normalize_text("Vitamin C serum") == "vitamin c serum"
+    assert normalize_text("сыворотка с витамином C") == "сыворотка с витамином c"
+    assert normalize_text("A B C ultrasound") == "a b c ultrasound"
+    assert normalize_text("температура 39 C") == "температура 39 c"
+
+
 def test_token_prefix_does_not_merge_bioresonance_and_biorevitalization() -> None:
     assert not _token_prefix_match("биорезонансная", "биоревитализация")
 

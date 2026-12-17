@@ -3922,3 +3922,32 @@ def test_explanation_anaphora_preserves_last_service_id(policy_session, knowledg
     )
     assert result.service_id == service.id
     assert result.reason == PolicyReason.SERVICE_EXPLANATION
+
+
+def test_acute_danger_detects_high_fever_degrees_without_keyword_and_ignores_non_medical() -> None:
+    """Q10: '39 градусов' / '40 градусов' без слова 'температура' должно ловиться как
+    ACUTE_DANGER, но не срабатывать на погоду, алкоголь, воду, хранение и угол."""
+
+    from app.knowledge import normalize_text
+    from app.policy.detectors import ACUTE_DANGER
+
+    for fever_phrase in (
+        "у меня 39 градусов после укола",
+        "40 градусов",
+        "держится 39,5 градусов",
+        "поднялось до 41 градуса",
+    ):
+        assert ACUTE_DANGER(normalize_text(fever_phrase)) is True
+
+    for non_medical_phrase in (
+        "на улице 40 градусов жары",
+        "погода сегодня 39 градусов",
+        "водка 40 градусов",
+        "напиток крепостью 40 градусов",
+        "вода 40 градусов для умывания",
+        "под углом 40 градусов",
+        "угол наклона 39 градусов",
+        "можно ли хранить препарат при температуре 40 градусов",
+        "у меня 37 градусов после укола",
+    ):
+        assert ACUTE_DANGER(normalize_text(non_medical_phrase)) is False

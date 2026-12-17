@@ -212,11 +212,7 @@ ACUTE_BLEEDING_KEYWORDS = {
     "кровь",
     "кровотечение",
 }
-ACUTE_ALLERGY_KEYWORDS = {
-    "аллергия",
-    "аллергии",
-    "аллергическ",
-}
+ACUTE_ALLERGY_KEYWORDS = {"аллергия", "аллергии", "аллергическ"}
 ACUTE_DETERIORATION_KEYWORDS = {
     "резкое ухудшение",
     "резко ухудшилось",
@@ -227,10 +223,10 @@ ACUTE_DETERIORATION_KEYWORDS = {
     "температура высокая",
     "высокую температуру",
 }
-# высокая температура — тоже резкое ухудшение; от 39, а не любая: «температура 37 после укола» —
-# частый спокойный вопрос. До двух слов между: «температура поднялась до 40». Без голых «40 градусов»:
-# это и хранение препарата, и сауна, и погода
+# высокая температура — от 39 («температура 37» не ловим); голые «39/40/41 градусов» — только вне быта/техники
 HIGH_FEVER_PATTERN = re.compile(r"\bтемпература (?:\w+ ){0,2}(?:39|40|41)\b")
+HIGH_FEVER_DEGREES_PATTERN = re.compile(r"\b(?:39|40|41)(?:\s+\d)?\s+градус(?:а|ов)?\b")
+_NON_FEVER_DEGREE_CONTEXT = re.compile(r"\b(?:хран\w*|препарат\w*|погод\w*|жара\b|жары\b|солнц\w*|мороз\w*|климат\w*|прогноз\w*|водк\w*|коньяк\w*|виск\w*|ром\b|спирт\w*|крепост\w*|алкогол\w*|напит\w*|вин[оауе]\b|вод[аыуеой]\b|ванн\w*|душ\w*|бассейн\w*|саун\w*|бан[яиею]\w*|духовк\w*|печ\w*|угол\b|угл\w*|наклон\w*|поворот\w*|широт\w*|долгот\w*|на улице)\b")
 # Усилитель и слово о боли — отдельно и оба обязательны: в живых сообщениях они редко стоят рядом
 # («очень сильно болит уже второй день»), а «очень интересно» без слова о боли не задевает.
 PAIN_INTENSITY_KEYWORDS = {
@@ -318,6 +314,7 @@ def _acute_danger(text: str) -> bool:
         or contains_keyword(text, ACUTE_ALLERGY_KEYWORDS)
         or contains_keyword(text, ACUTE_DETERIORATION_KEYWORDS)
         or bool(HIGH_FEVER_PATTERN.search(text))
+        or (bool(HIGH_FEVER_DEGREES_PATTERN.search(text)) and not _NON_FEVER_DEGREE_CONTEXT.search(text))
         or LIFE_THREAT(text)
         or (contains_keyword(text, PAIN_INTENSITY_KEYWORDS) and contains_keyword(text, PAIN_WORDS))
     )

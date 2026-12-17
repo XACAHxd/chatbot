@@ -418,10 +418,17 @@ async def lifespan(app: FastAPI):
             await close_lead_storage(app)
 
 
-app = FastAPI(title="AI Chat Widget MVP", lifespan=lifespan)
-app.add_exception_handler(LeadStorageError, lead_storage_error_handler)
 settings = get_settings()
 configure_logging(settings.log_level)
+
+app = FastAPI(
+    title="AI Chat Widget MVP",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.dev_mode else None,
+    redoc_url="/redoc" if settings.dev_mode else None,
+    openapi_url="/openapi.json" if settings.dev_mode else None,
+)
+app.add_exception_handler(LeadStorageError, lead_storage_error_handler)
 
 app.add_middleware(
     CORSMiddleware,

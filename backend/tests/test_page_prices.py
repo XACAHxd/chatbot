@@ -65,7 +65,7 @@ def test_service_page_names_its_own_price(resolver, managed_env) -> None:
     text = result.safe_context["message_to_user"]
     assert result.reason == PolicyReason.PRICE_QUESTION
     assert result.service_id == "biorevitalizaciya_9d426f68"  # «Записаться» дальше — на эту услугу
-    assert text.startswith("Биоревитализация — от 2 300 до 31 600 ₽.")
+    assert text.startswith("Биоревитализация — от 2 300 до 31 600\u00a0₽.")
     assert text.endswith("Записать вас?")
     assert "Напишите, какая услуга" not in text
     assert _labels(result) == ["Записаться", "Все варианты и цены", "Все цены"]
@@ -77,7 +77,7 @@ def test_article_with_price_focus_names_exact_positions(resolver, managed_env) -
     result = _ask(kb, "сколько стоит?", "/blog/sperma-lososya-pdrn", PRICE_NO_SERVICE)
 
     text = result.safe_context["message_to_user"]
-    assert text.startswith("PDRN-препараты — 23 000 ₽.")
+    assert text.startswith("PDRN-препараты — 23 000\u00a0₽.")
     assert "2 300" not in text  # не вся биоревитализация, а только PDRN
 
 
@@ -87,7 +87,7 @@ def test_focus_outside_the_page_services_is_found_in_the_whole_price_list(resolv
     result = _ask(kb, OVERVIEW, "/blog/kokki-v-mazke-u-jenschin-chto-eto-znachit-i-chem-opasny")
 
     # у статьи привязана «Гинекология» (процедуры от 1 000 ₽), а читателю нужна консультация врача
-    assert result.safe_context["message_to_user"] == "Консультация гинеколога — 5 000 ₽. Записать вас?"
+    assert result.safe_context["message_to_user"] == "Консультация гинеколога — 5 000\u00a0₽. Записать вас?"
     assert result.service_id == "konsultacii_b8520924"
 
 
@@ -98,7 +98,7 @@ def test_problem_page_lists_its_services_without_promising_results(resolver, man
 
     text = result.safe_context["message_to_user"]
     assert text.startswith("По этой теме в клинике есть:")
-    assert text.count("• ") == 4 and "• Филлеры — от 25 300 ₽" in text
+    assert text.count("• ") == 4 and "• Филлеры — от 25 300\u00a0₽" in text
     assert "помога" not in text.lower()
     assert result.service_id is None
     assert _labels(result) == ["Записаться", "Все цены"]

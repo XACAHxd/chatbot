@@ -23,7 +23,7 @@ def test_services_and_prices_question_shows_featured_prices(managed_env, resolve
 
     text = result.safe_context["message_to_user"]
     assert result.reason == PolicyReason.PRICE_QUESTION
-    assert "• Чистка лица — от 4 500 ₽" in text and "• Биоревитализация — от 9 500 ₽" in text
+    assert "• Чистка лица — от 4 500\u00a0₽" in text and "• Биоревитализация — от 9 500\u00a0₽" in text
     assert "Мезотерапия" not in text  # не в списке популярных
     assert _labels(result)[:2] == ["Записаться", "Все услуги и цены"]
 
@@ -77,7 +77,7 @@ def test_wide_price_range_names_the_range_instead_of_a_wall_of_names(knowledge_b
     result = policy._wide_price_range_clarify_result(knowledge_base, service, {}, confidence=0.9)
 
     text = result.safe_context["message_to_user"]
-    assert text.startswith("«Мезотерапия» — от 1 000 ₽ до 12 000 ₽") or text.startswith("«Мезотерапия» — от 1 000 до 12 000 ₽")
+    assert text.startswith("«Мезотерапия» — от 1 000\u00a0₽ до 12 000\u00a0₽") or text.startswith("«Мезотерапия» — от 1 000 до 12 000\u00a0₽")
     assert "Зона 7" not in text
     assert _labels(result)[0] == "Все варианты и цены"
 
@@ -88,14 +88,29 @@ def test_all_variants_come_with_prices_and_stop_at_ten(knowledge_base) -> None:
     result = policy._variant_followup_result("Покажи все варианты и цены: мезотерапия", knowledge_base, service, "")
 
     text = result.safe_context["message_to_user"]
-    assert "• Зона 1 — 1 000 ₽" in text and "• Зона 10 — 10 000 ₽" in text
+    assert "• Зона 1 — 1 000\u00a0₽" in text and "• Зона 10 — 10 000\u00a0₽" in text
     assert "Зона 11" not in text and "ещё 2" in text
 
 
 def test_per_unit_prices_say_so(knowledge_base) -> None:
     service = _with_variants(knowledge_base, "biorevitalization", [("Ксеомин 1 ед.", 490), ("Миотокс 1 ед.", 450)])
 
-    assert policy._price_from_line(knowledge_base, service) == "Биоревитализация — от 450 ₽ за единицу"
+    assert policy._price_from_line(knowledge_base, service) == "Биоревитализация — от 450\u00a0₽ за единицу"
+
+
+def test_price_formatting_uses_non_breaking_space_before_ruble(knowledge_base) -> None:
+    """Q15: перед знаком '₽' при форматировании цен ставится неразрывный пробел '\\u00a0'."""
+
+    assert policy._rubles(4500) == "4 500\u00a0₽"
+    result = policy.analyze_message(
+        "сколько стоит чистка лица и биоревитализация?",
+        Session(company_id="rosh_demo"),
+        knowledge_base,
+        {"intent": "price_question", "confidence": 0.9},
+    )
+    text = str(result.safe_context.get("message_to_user") or "")
+    assert "\u00a0₽" in text
+    assert " ₽" not in text
 
 
 def test_service_from_the_previous_turn_does_not_get_a_price_for_another_name(knowledge_base) -> None:

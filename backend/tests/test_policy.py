@@ -971,7 +971,7 @@ def test_wide_price_range_clarifies_with_variants(policy_session, resolver, mana
     assert result.safe_context["question_type"] == "variants_list"
     message_to_user = result.safe_context["message_to_user"]
     # вилка из прайса сразу, без простыни названий: человек спрашивал цену
-    assert "от 2 300 до 31 600 ₽" in message_to_user
+    assert "от 2 300 до 31 600\u00a0₽" in message_to_user
     assert "Напишите, какой интересует" in message_to_user
     assert "Bellarti" not in message_to_user
 
@@ -2186,7 +2186,7 @@ def test_wide_price_range_compound_booking_question_is_not_dropped(
     assert result.action == PolicyAction.CLARIFY
     assert result.safe_context["force_direct_answer"] is True
     message_to_user = result.safe_context["message_to_user"]
-    assert "от 1 800 до 24 000 ₽" in message_to_user
+    assert "от 1 800 до 24 000\u00a0₽" in message_to_user
     assert "запис" in message_to_user.lower()
     assert "Оставить телефон" in result.quick_actions
     assert result.quick_actions.count("Оставить телефон") == 1
@@ -3714,7 +3714,7 @@ def test_specialist_consultation_price_is_a_price_not_a_doctor_list(policy_sessi
     doctors = _analyze("кто у вас гинеколог", policy_session, knowledge_base)
 
     assert price.reason == PolicyReason.PRICE_QUESTION
-    assert "5 000 ₽" in price.safe_context["message_to_user"]
+    assert "5 000\u00a0₽" in price.safe_context["message_to_user"]
     assert doctors.safe_context.get("clinic_info_topic") == "doctors"
 
 
@@ -3725,7 +3725,7 @@ def test_medical_word_inside_the_service_name_does_not_block_its_price(policy_se
     bleeding = _analyze("сколько стоит удаление родинки, она кровит", policy_session, knowledge_base)
 
     assert price.reason == PolicyReason.PRICE_QUESTION
-    assert "от 1 000 до 7 500 ₽" in price.safe_context["message_to_user"]
+    assert "от 1 000 до 7 500\u00a0₽" in price.safe_context["message_to_user"]
     assert bleeding.reason == PolicyReason.REGULATED_ADVICE
 
 
@@ -3749,10 +3749,10 @@ def test_consultation_price_has_no_procedure_disclaimer(policy_session, resolver
     consultations = _analyze("сколько стоят консультации", policy_session, knowledge_base).safe_context["message_to_user"]
     procedure = _analyze("сколько стоит удаление родинки", policy_session, knowledge_base).safe_context["message_to_user"]
 
-    assert gynecologist.startswith("Консультация гинеколога — 5 000 ₽")
+    assert gynecologist.startswith("Консультация гинеколога — 5 000\u00a0₽")
     assert "процедуру не проводим" not in gynecologist and "По услуге" not in gynecologist
     assert consultations.startswith("«Консультации» — варианты и цены:")
-    assert "Консультация гинеколога — 5 000 ₽" in consultations
+    assert "Консультация гинеколога — 5 000\u00a0₽" in consultations
     assert "процедуру не проводим" not in consultations
     assert "процедуру не проводим" in procedure  # у процедур оговорка остаётся
 
@@ -3951,3 +3951,29 @@ def test_acute_danger_detects_high_fever_degrees_without_keyword_and_ignores_non
         "у меня 37 градусов после укола",
     ):
         assert ACUTE_DANGER(normalize_text(non_medical_phrase)) is False
+
+
+def test_booking_change_request_handles_reschedule_typos_without_medical_false_positives() -> None:
+    """Q6: частые опечатки переноса ('перинесите', 'перенисите') должны определяться как
+    BOOKING_CHANGE (не cancel-only), без ложных срабатываний на 'переносите/переносимость'."""
+
+    from app.knowledge import normalize_text
+    from app.policy.detectors import is_booking_cancel_only, is_booking_change_request
+
+    for typo in (
+        "перинесите запись",
+        "перенисите запись на пятницу",
+        "можно пиринисти прием?",
+        "перенису время",
+    ):
+        normalized = normalize_text(typo)
+        assert is_booking_change_request(normalized) is True
+        assert is_booking_cancel_only(normalized) is False
+
+    for medical in (
+        "как переносите процедуру?",
+        "хорошо переносится биоревитализация?",
+        "какая переносимость у процедуры?",
+        "я тяжело перенесла укол",
+    ):
+        assert is_booking_change_request(normalize_text(medical)) is False

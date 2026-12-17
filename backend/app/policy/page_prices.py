@@ -25,7 +25,7 @@ def _amount(amount: float) -> str:
 
 
 def _rubles(amount: float) -> str:
-    return f"{_amount(amount)} ₽"
+    return f"{_amount(amount)}\u00a0₽"
 
 
 def _price_from_line(knowledge_base: KnowledgeBase, service, variant: dict[str, object] | None = None) -> str | None:
@@ -104,7 +104,7 @@ def page_price_result(knowledge_base: KnowledgeBase, page: Optional[str], *, con
     if len(services) == 1:
         service = services[0]
         price_entry = knowledge_base.find_price_by_service_id(service.id)
-        price_text = service.price_range_text or (price_entry.price_text if price_entry else "")
+        price_text = (service.price_range_text or (price_entry.price_text if price_entry else "")).replace(" ₽", "\u00a0₽")
         if not price_text:
             return None
         unit = " за единицу" if knowledge_base.price_unit_note(service) else ""

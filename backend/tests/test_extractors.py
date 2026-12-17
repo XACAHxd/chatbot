@@ -305,6 +305,30 @@ def test_inflect_city_prepositional_still_handles_moscow_and_petersburg() -> Non
     assert inflect_city_prepositional("Санкт-Петербург") == "Санкт-Петербурге"
 
 
+def test_extract_phone_boundaries_and_extended_separators() -> None:
+    """Q7: не обрезать 12-значные и '8 8926...' числа, но понимать '.', '/', NBSP и '–'."""
+
+    from app.policy.extractors import extract_phone
+
+    for invalid in (
+        "892612345678",
+        "889261234567",
+        "8 89261234567",
+        "+7 89261234567",
+    ):
+        assert extract_phone(invalid) is None, invalid
+
+    for valid in (
+        "8.926.123.45.67",
+        "8/926/123-45-67",
+        "8\u00a0926\u00a0123–45–67",
+        "+7.926.123.45.67",
+    ):
+        assert extract_phone(valid) == "+79261234567", valid
+
+    assert extract_phone("Иван 2 89990000002 к Сарычеву") == "+79990000002"
+
+
 def test_is_location_mismatch_ner_recognizes_own_city_outside_hardcoded_dict() -> None:
     """Живой баг (research.md #2): KNOWN_CITY_FORMS вручную заполнен падежами только для
     Москвы/Казани/Питера — 'я из Ярославля' клиенту из Ярославля давало ложный location_mismatch,

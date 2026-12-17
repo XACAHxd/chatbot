@@ -1859,7 +1859,7 @@ def _wide_price_range_clarify_result(
         "Это предварительная стоимость. Точную сумму подтвердит менеджер после уточнения деталей.",
     )
     # вилка из прайса сразу, а не только названия вариантов: человек спрашивал цену
-    price_span = service.price_range_text or f"от {_rubles(service.price_from)} до {_rubles(service.price_to)}"
+    price_span = service.price_range_text.replace(" ₽", "\u00a0₽") if service.price_range_text else f"от {_rubles(service.price_from)} до {_rubles(service.price_to)}"
     unit = " за единицу" if knowledge_base.price_unit_note(service) else ""
     if is_consultation_only_service(service):
         # у консультаций варианты — это врачи; оговорка «определит врач на консультации» тут не к месту

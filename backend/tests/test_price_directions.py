@@ -64,7 +64,7 @@ def test_direction_button_shows_its_services_with_prices(managed_env, resolver) 
 
     text = result.safe_context["message_to_user"]
     assert result.reason == PolicyReason.PRICE_QUESTION
-    assert text.splitlines()[:3] == ["Лицо — цены:", "• Чистка лица — от 4 500 ₽", "• Биоревитализация — от 9 500 ₽"]
+    assert text.splitlines()[:3] == ["Лицо — цены:", "• Чистка лица — от 4 500\u00a0₽", "• Биоревитализация — от 9 500\u00a0₽"]
     assert text.endswith("Записать вас на консультацию?")
     assert _labels(result) == ["Записаться", "Другое направление"]
 

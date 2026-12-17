@@ -125,7 +125,7 @@ def variant_label(service, variant: dict[str, Any]) -> str:
 
 def variant_price_line(service, variant: dict[str, Any]) -> str:
     label = variant_label(service, variant)
-    price_text = str(variant.get("price_text") or "").strip()
+    price_text = str(variant.get("price_text") or "").strip().replace(" ₽", "\u00a0₽")
     return f"{label} — {price_text}" if price_text else label
 
 

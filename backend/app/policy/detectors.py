@@ -498,9 +498,9 @@ COMPLAINT = Detector(
 # «переносимость» — это про самочувствие, а не про запись.
 BOOKING_RESCHEDULE_TOKENS = {
     "перенести", "перенесите", "перенеси", "перенесу", "перенесем", "перенесете", "перенесешь", "перенесет",
-    "перенос", "переноса", "переносе", "переносу", "переносом", "переносить",
-    "сдвинуть", "сдвиньте", "сдвинь", "передвинуть", "передвиньте",
+    "перенос", "переноса", "переносе", "переносу", "переносом", "переносить", "сдвинуть", "сдвиньте", "сдвинь", "передвинуть", "передвиньте",
 }
+_BOOKING_RESCHEDULE_TYPO_RE = re.compile(r"^п[еи]р[еи]н[еи]с(?:ти|ить|и|ите|у|ем|ете|ешь|ет)$")
 BOOKING_REBOOK_TOKENS = {"перезаписаться", "перезапишите", "перезапиши", "перезаписать", "перезапишусь"}
 BOOKING_CHANGE_TOKENS = {"поменять", "поменяйте", "поменяй", "изменить", "измените", "измени"}
 BOOKING_CANCEL_PREFIX = "отмен"
@@ -514,6 +514,8 @@ BOOKING_ABSENCE_PHRASES = {
     "не смогу прийти", "не смогу подойти", "не смогу быть", "не могу прийти", "не сможем прийти",
     "не получится прийти", "не получается прийти", "не успею прийти", "не успеваю прийти", "не приду",
 }
+def _is_reschedule_token(token: str) -> bool:
+    return token in BOOKING_RESCHEDULE_TOKENS or bool(_BOOKING_RESCHEDULE_TYPO_RE.match(token))
 
 
 def is_booking_change_request(normalized_message: str) -> bool:
@@ -524,7 +526,7 @@ def is_booking_change_request(normalized_message: str) -> bool:
         return True
     existing = any(token in BOOKING_EXISTING_MARKERS or token.startswith("записан") for token in tokens)
     has_object = existing or any(token.startswith(BOOKING_CHANGE_OBJECT_PREFIXES) for token in tokens)
-    reschedule = any(token in BOOKING_RESCHEDULE_TOKENS for token in tokens)
+    reschedule = any(_is_reschedule_token(token) for token in tokens)
     cancel = any(token.startswith(BOOKING_CANCEL_PREFIX) for token in tokens)
     if (reschedule or cancel) and has_object:
         return True
@@ -539,10 +541,7 @@ def is_booking_cancel_only(normalized_message: str) -> bool:
     """«отмените запись» без переноса — во время оформления новой записи это отказ от неё самой."""
 
     tokens = set(normalized_message.split())
-    return (
-        is_booking_change_request(normalized_message)
-        and not tokens & (BOOKING_RESCHEDULE_TOKENS | BOOKING_REBOOK_TOKENS | BOOKING_CHANGE_TOKENS)
-    )
+    return is_booking_change_request(normalized_message) and not tokens & (BOOKING_REBOOK_TOKENS | BOOKING_CHANGE_TOKENS) and not any(_is_reschedule_token(token) for token in tokens)
 
 
 BOOKING_CHANGE = Detector(

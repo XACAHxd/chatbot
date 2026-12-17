@@ -303,7 +303,7 @@ def multi_service_price_result(
     lines: list[str] = []
     for service in services:
         price = knowledge_base.find_price_by_service_id(service.id)
-        price_text = price.price_text if price and price.price_text else "стоимость уточнит менеджер"
+        price_text = price.price_text.replace(" ₽", "\u00a0₽") if price and price.price_text else "стоимость уточнит менеджер"
         lines.append(f"• {service.name} — {price_text}")
     body = "Стоимость интересующих услуг:\n" + "\n".join(lines)
     if not all(is_consultation_only_service(service) for service in services):
